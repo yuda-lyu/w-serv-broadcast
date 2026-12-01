@@ -1,12 +1,12 @@
 {
   "name": "w-serv-broadcast",
-  "version": "1.1.62",
+  "version": "1.1.63",
   "main": "dist/w-serv-broadcast-server.umd.js",
   "dependencies": {
-    "wsemi": "^1.9.90"
+    "wsemi": "^1.9.91"
   },
   "devDependencies": {
-    "w-converhp": "^2.1.61",
+    "w-converhp": "^2.1.62",
     "w-package-tools": "^1.1.33"
   },
   "scripts": {
