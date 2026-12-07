@@ -1,13 +1,14 @@
 {
   "name": "w-serv-broadcast",
-  "version": "1.1.70",
+  "version": "1.1.71",
+  "description": "伺服端向前端(瀏覽器或Node.js)廣播資料與偵測在線之工具",
   "main": "dist/w-serv-broadcast-server.umd.js",
   "dependencies": {
-    "wsemi": "^1.9.106"
+    "wsemi": "^1.9.107"
   },
   "devDependencies": {
-    "w-converhp": "^2.1.70",
-    "w-package-tools": "^1.1.36"
+    "w-converhp": "^2.1.71",
+    "w-package-tools": "^1.1.37"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
@@ -24,7 +25,13 @@
     "control",
     "synchronize",
     "nodejs",
-    "browser"
+    "browser",
+    "broadcast",
+    "push",
+    "polling",
+    "廣播",
+    "推播",
+    "在線偵測"
   ],
   "author": "yuda-lyu(semisphere)",
   "license": "MIT"

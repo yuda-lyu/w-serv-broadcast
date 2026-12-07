@@ -8,8 +8,29 @@ An operator for data control and broadcast between nodejs and browser.
 [![npm download](https://img.shields.io/npm/dm/w-serv-broadcast.svg)](https://npmjs.org/package/w-serv-broadcast)
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-serv-broadcast.svg)](https://www.jsdelivr.com/package/npm/w-serv-broadcast)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-serv-broadcast/WServBroadcastServer.html).
+## 定位
+伺服端向前端(瀏覽器或Node.js)廣播資料與偵測在線之工具
+
+## 何時用 / 不適用
+- 適用:
+  - 伺服端要把資料主動送給目前在線之全部前端(`broadcast`),通訊層沿用既有之通訊物件(例如 `w-converhp`),前端以輪詢取回(預設每2秒)
+  - 伺服端要掌握前端之上線與離線(`clientEnter`、`clientLeave`、`clientChange`)
+- 不適用:
+  - 須保證送達或保存訊息:每則廣播至多送達一次,前端逾10秒未輪詢成功即判為離線,尚未取回者丟棄
+  - 由前端呼叫伺服端函數、上傳或下載檔案:用 `w-converhp`
+  - 需要長連線之即時推播:用 `w-converws` 或 `w-conversi`
+  - 資料表有變更時把表資料同步給前端:用 `w-serv-webdata`(只需資料表之更新同步、傳輸與取資料自行接線者用 `w-sync-webdata`)
+  - 由套件代為驗證身分:本套件只呼叫使用端注入之 `verifyPolling`,未注入時任何通過通訊層者皆收得到廣播
+
+## API 一覽
+<!-- wpt:api:start files=WServBroadcastServer.mjs,WServBroadcastClient.mjs -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WServBroadcastServer | instWConverServer, [opt], [opt.verifyPolling], [opt.onTrace], [opt.logDetail], [opt.funLog] | 伺服器端之資料控制與廣播器 |
+| WServBroadcastClient | instWConverClient, [opt], [opt.timePolling], [opt.getToken], [opt.onTrace], [opt.logDetail], [opt.funLog] | 瀏覽器端之資料控制與廣播器 |
+
+<!-- wpt:api:end -->
 
 ## Parts
 `w-serv-broadcast` includes 2 parts: 
@@ -75,18 +96,6 @@ By default (`console.error`, hint via `console.log`) only a fixed label and a **
 * A `logDetail` that is given and not a boolean, or a `funLog` that is given and not a function (`undefined` and `null` are "not given"), makes the constructor throw (`invalid opt.logDetail` / `invalid opt.funLog`) before anything is set up.
 
 The content of the `error` **event** is not changed: it is still `{ msg, err }` with the original `err` (not masked), because the listener is your code. If you log it, do not print `err` blindly (`err` can hold the return value or the thrown value of your `verifyPolling` / `getToken`).
-
-## Upgrade Notes
-* **Breaking change (diagnostic output)**: the package no longer prints the value of an error to the console. Before, `console.error('[w-serv-broadcast] <msg>', err)` printed the original `err` when there was no `error` listener, after a stop, and the `wsemi` event dispatcher printed `[wsemi w-serv-broadcast] listener of '<event>' threw:` with the original thrown value when a listener threw without an `error` listener or when the `error` listener itself threw. Now only a label and a safe summary are printed (see "Diagnostic output"); the label of a listener throw is `[w-serv-broadcast] listener of event[<event>] error` (also for the `error` listener). Use `opt.logDetail: true` or `opt.funLog` to get the detail (masked). Code that parsed these console lines must be updated; the `error` event, its `{ msg, err }` content, the order of events and the observation events are unchanged (new: `report` with `src: 'listener'`, `name: 'error'`, `via: 'console'` for an `error` listener that throws).
-* New optional `logDetail` / `funLog` options on both constructors (see "Diagnostic output"); a given value of the wrong type makes the constructor throw. Requires `wsemi` 1.9.33 or later.
-* New optional `onTrace` option on both constructors (see above). Not providing it keeps the previous behavior; there are no breaking changes.
-* Going offline (online timeout) now clears the `clientId`'s queue **before** `clientLeave` / `clientChange` are emitted. Previously the queue was removed by a timer up to 1 second later, so a poll with the same `clientId` inside that window (for example another user who just got the `clientId` bound after your `clientLeave` handler released it) received the broadcasts left behind. The events, their payloads and the online detection are unchanged.
-* New server option `verifyPolling` and new client option `getToken` (both optional). **Not providing them keeps the previous behavior** (polling is not verified; for an input without `__sysToken__` the input object is handed to `clientEnter` / `clientLeave` as is, replies stay synchronous). Existing code needs no change, but if polling must be restricted to authenticated users you must inject `verifyPolling` on the server **and** provide `getToken` on the client.
-* Order of deployment: update the server first (with `verifyPolling`), then the clients. A client without `getToken` sends no token, so a `verifyPolling` that requires a valid token denies it (`[sys:polling] permission denied` on every poll, no connection, no broadcast) until its page is reloaded with a version that provides `getToken`; a `verifyPolling` that accepts an empty token lets it through, as you decide.
-* `verifyPolling` / `getToken` given but not a function (other than `undefined` / `null`) makes the constructor throw (`opt.verifyPolling is not a function` / `opt.getToken is not a function`) instead of silently skipping verification.
-* Every denied poll emits one `error` event on the server: on a public endpoint, an anonymous caller can generate as many `error` events as polls (same order of magnitude as polls rejected by the transport layer); rate limiting is not part of this package.
-* With `verifyPolling` provided, the reply of a poll is asynchronous (sent after the hook settles). Another `execute` listener registered on the same event object **after** this package and answering `[sys:polling]` synchronously (for example a data channel that answers every function name with `invalid token`) therefore settles the request first and the poll fails; such a listener must skip `[sys:polling]` (not answer it). Without `verifyPolling` the reply is synchronous and registration order alone decides, as before.
-* The fixed key `__sysToken__` is reserved for the token in the polling input and is **always** removed before `clientEnter` / `clientLeave` (and the online-client data returned by `getClients`) see the input, **whether or not `verifyPolling` is provided**: a credential must never reach event data or logs. When the input carries that key, the server hands a copy without it to the listeners and never modifies the object it received; an input without that key is handed over as the same object, exactly as before. The only visible difference from earlier versions is for inputs that contain the key, which is sent only by a client that has `getToken` set.
 
 ## Installation
 
@@ -283,3 +292,56 @@ instWConverClient.on('error', function(err) {
 // broadcast,n=4
 // broadcast,n=5
 ```
+
+## 用法
+伺服端與前端寫於同一支ES module,以Node.js執行;通訊層用 `w-converhp`(須另行安裝),占用本機8080埠,並由其於工作目錄建立 `uploadTemp` 資料夾.
+
+```alias
+import WConverhpServer from 'w-converhp/src/WConverhpServer.mjs'
+import WConverhpClient from 'w-converhp/src/WConverhpClient.mjs'
+import WServBroadcastServer from 'w-serv-broadcast/src/WServBroadcastServer.mjs'
+import WServBroadcastClient from 'w-serv-broadcast/src/WServBroadcastClient.mjs'
+
+//伺服端: 包裝通訊物件後即可broadcast
+let comm = new WConverhpServer({
+    port: 8080,
+    apiName: 'api',
+    useInert: false,
+    verifyConn: () => true, //示範用全部放行, 正式部署須驗證連線之token
+})
+let srv = new WServBroadcastServer(comm) //正式部署另須給verifyPolling(前端配getToken)驗證輪詢身分
+srv.on('clientEnter', (clientId) => {
+    console.log('clientEnter')
+    srv.broadcast({ text: 'hello' }) //廣播給目前在線之全部前端
+})
+
+//前端(Node.js或瀏覽器)
+let cli = new WServBroadcastClient(new WConverhpClient({ url: 'http://localhost:8080', apiName: 'api' }))
+cli.on('broadcast', async (data) => {
+    console.log('broadcast', data)
+
+    //停止: 前端與伺服端各呼叫clearBroadcast, 再停止通訊伺服器
+    cli.clearBroadcast()
+    srv.clearBroadcast()
+    await srv.stop()
+
+})
+
+// => clientEnter
+// => broadcast { text: 'hello' }
+```
+
+## Upgrade Notes
+* **Breaking change (diagnostic output)**: the package no longer prints the value of an error to the console. Before, `console.error('[w-serv-broadcast] <msg>', err)` printed the original `err` when there was no `error` listener, after a stop, and the `wsemi` event dispatcher printed `[wsemi w-serv-broadcast] listener of '<event>' threw:` with the original thrown value when a listener threw without an `error` listener or when the `error` listener itself threw. Now only a label and a safe summary are printed (see "Diagnostic output"); the label of a listener throw is `[w-serv-broadcast] listener of event[<event>] error` (also for the `error` listener). Use `opt.logDetail: true` or `opt.funLog` to get the detail (masked). Code that parsed these console lines must be updated; the `error` event, its `{ msg, err }` content, the order of events and the observation events are unchanged (new: `report` with `src: 'listener'`, `name: 'error'`, `via: 'console'` for an `error` listener that throws).
+* New optional `logDetail` / `funLog` options on both constructors (see "Diagnostic output"); a given value of the wrong type makes the constructor throw. Requires `wsemi` 1.9.33 or later.
+* New optional `onTrace` option on both constructors (see above). Not providing it keeps the previous behavior; there are no breaking changes.
+* Going offline (online timeout) now clears the `clientId`'s queue **before** `clientLeave` / `clientChange` are emitted. Previously the queue was removed by a timer up to 1 second later, so a poll with the same `clientId` inside that window (for example another user who just got the `clientId` bound after your `clientLeave` handler released it) received the broadcasts left behind. The events, their payloads and the online detection are unchanged.
+* New server option `verifyPolling` and new client option `getToken` (both optional). **Not providing them keeps the previous behavior** (polling is not verified; for an input without `__sysToken__` the input object is handed to `clientEnter` / `clientLeave` as is, replies stay synchronous). Existing code needs no change, but if polling must be restricted to authenticated users you must inject `verifyPolling` on the server **and** provide `getToken` on the client.
+* Order of deployment: update the server first (with `verifyPolling`), then the clients. A client without `getToken` sends no token, so a `verifyPolling` that requires a valid token denies it (`[sys:polling] permission denied` on every poll, no connection, no broadcast) until its page is reloaded with a version that provides `getToken`; a `verifyPolling` that accepts an empty token lets it through, as you decide.
+* `verifyPolling` / `getToken` given but not a function (other than `undefined` / `null`) makes the constructor throw (`opt.verifyPolling is not a function` / `opt.getToken is not a function`) instead of silently skipping verification.
+* Every denied poll emits one `error` event on the server: on a public endpoint, an anonymous caller can generate as many `error` events as polls (same order of magnitude as polls rejected by the transport layer); rate limiting is not part of this package.
+* With `verifyPolling` provided, the reply of a poll is asynchronous (sent after the hook settles). Another `execute` listener registered on the same event object **after** this package and answering `[sys:polling]` synchronously (for example a data channel that answers every function name with `invalid token`) therefore settles the request first and the poll fails; such a listener must skip `[sys:polling]` (not answer it). Without `verifyPolling` the reply is synchronous and registration order alone decides, as before.
+* The fixed key `__sysToken__` is reserved for the token in the polling input and is **always** removed before `clientEnter` / `clientLeave` (and the online-client data returned by `getClients`) see the input, **whether or not `verifyPolling` is provided**: a credential must never reach event data or logs. When the input carries that key, the server hands a copy without it to the listeners and never modifies the object it received; an input without that key is handed over as the same object, exactly as before. The only visible difference from earlier versions is for inputs that contain the key, which is sent only by a client that has `getToken` set.
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-serv-broadcast/WServBroadcastServer.html).
