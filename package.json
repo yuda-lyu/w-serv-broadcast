@@ -1,14 +1,14 @@
 {
   "name": "w-serv-broadcast",
-  "version": "1.1.71",
+  "version": "1.1.72",
   "description": "伺服端向前端(瀏覽器或Node.js)廣播資料與偵測在線之工具",
   "main": "dist/w-serv-broadcast-server.umd.js",
   "dependencies": {
-    "wsemi": "^1.9.107"
+    "wsemi": "^1.9.108"
   },
   "devDependencies": {
-    "w-converhp": "^2.1.71",
-    "w-package-tools": "^1.1.37"
+    "w-converhp": "^2.1.72",
+    "w-package-tools": "^1.1.39"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
