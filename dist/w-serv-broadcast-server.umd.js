@@ -1,5 +1,5 @@
 /*!
- * w-serv-broadcast-server v1.1.77
+ * w-serv-broadcast-server v1.1.78
  * (c) 2018-2021 yuda-lyu(semisphere)
  * Released under the MIT License.
  */
