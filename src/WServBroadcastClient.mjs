@@ -24,11 +24,11 @@ import pollingTokenKey from './pollingTokenKey.mjs'
  * @param {Object} instWConverClient 輸入通訊服務實體物件，須為具emit、on與execute函數之eventemitter3事件物件(例如wsemi之evem所建立者)，可使用例如WConverhpClient等建立；未給、非事件物件(無emit或on)或無execute函數時，因無法輪詢而於建構時拋錯。通訊物件上之clientId(非空字串)可自訂本前端之識別，須唯一，否則與他人互相取走訊息，未給則隨機產生。同一通訊物件只能建立一個本前端，重建前須先呼叫clearBroadcast。本套件以execute('[sys:polling]', { clientId }, cbProgress, { signal })輪詢，第4參數之signal供停止時中止在途之輪詢(見clearBroadcast)，包裝通訊物件之execute者須原樣轉交第4參數；通訊物件須於每次呼叫結束移除其掛於該signal之監聽，且該監聽不得拋錯(於Node以uncaughtException結束行程)，WConverhpClient 2.1.8以上皆符合；須執行環境內建AbortController(Chrome 66、Firefox 57、Safari 11.1、Edge 16、Node 14.17以上)，否則建構時拋錯
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Integer} [opt.timePolling=2000] 輸入每次輪詢間隔時間正整數，單位為毫秒ms，預設2000，0與無效值取預設，超過計時器上限2147483647者夾至上限；須明顯小於伺服端之在線逾時(固定10秒)，否則伺服端會判定斷線並丟棄期間之廣播。建構完成後立即輪詢一次(於建構子回傳後之計時器階段發出，不等滿一個間隔)，其後依此間隔(由建構起算)輪詢；監聽須於new之後同步掛上，否則可能錯過首輪之事件(例如openOnce)；首輪發出前即呼叫clearBroadcast者不發出任何輪詢
- * @param {Function} [opt.getToken=null] 輸入取得token之函數(sync或async皆可)，由使用端提供，預設null(輪詢輸入不帶token，恰為{ clientId }，行為同未提供本選項時)。給予函數時，每輪輪詢前呼叫(不帶參數)，將其回傳之字串放於輪詢輸入之固定鍵__sysToken__(非字串取空字串)，供伺服端opt.verifyPolling驗證，伺服端交使用端監聽(clientEnter等)之前剝除此鍵(不論是否提供verifyPolling，放行後才交付)；每輪重新取得，故token可輪替；首輪於建構完成後立即發出，token須於此時即可取得，否則首輪帶空字串(要求token之伺服端會拒絕該輪)。getToken拋錯或reject時該輪不發出輪詢，以{ msg: '[sys:polling] error', err }通知並轉為未連線，下一輪重新取得；取得token期間呼叫clearBroadcast者，其後不發出輪詢、不派發事件(本套件不中止使用端之getToken，惟其結果被丟棄)。token隨每次輪詢明文送出，傳輸安全(例如HTTPS)由使用端與通訊層負責。給了非函數(undefined與null除外)時建構拋錯(opt.getToken is not a function)
- * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，預設null(未給或非函數時不組事件物件，行為、時序與效能同未提供)，供測試與診斷以事件(而非等待毫秒)同步。於內部事件發生當下同步呼叫，e為凍結之事件物件{ type, ... }(欄位皆為原始值)；回調不帶接收者呼叫，其同步拋錯與回傳之rejection皆忽略，不影響輪詢與結果，回傳值不使用。type有：start(建構完成起輪詢，ms為輪詢間隔)、tick(輪詢計時器每次觸發〔含建構後立即之首輪〕，n為已開始之輪數，skipped為前一輪尚在途而本次略過〔不重入〕)、request(對通訊物件發出第n輪之輪詢，token為輸入是否帶token〔getToken〕；getToken拋錯或reject之該輪不發出)、result(第n輪結果，reason為'ok'〔合格回應，msgs為回應之訊息數〕、'invalid'〔回應不合協定〕或'error'〔execute之reject、同步拋錯、未回傳Promise、getToken拋錯或reject〕，ok為reason是否為'ok'；皆早於該輪對應事件之派發)、emit(本套件事件已排定於1ms後派發，name為事件名)、deliver(事件已派發而監聽器皆已呼叫完，name為事件名，ok為監聽器是否皆未拋錯，final恆為false)、report(本套件改以error事件或診斷輸出〔console.error或opt.funLog〕通報：src為'listener'〔監聽器拋錯，name為其事件名；監聽器拋錯而error監聽器亦拋錯時，先通知後者〔name為'error'、via為'console'〕再通知原事件之通報〔via為'event'〕〕或'error'〔本套件自發之error於無error監聽者〕，msg為其描述字串，via為'event'或'console')、stop(clearBroadcast首次呼叫完成，inflight為停止時是否有在途之輪詢)。停止後除停止當下已在進行之那次派發之deliver與report外不再通知；停止前已排定而於停止後被閘門丟棄之事件不通知
+ * @param {Function} [opt.getToken=null] 輸入取得token之函數(sync或async皆可)，由使用端提供，預設null(輪詢輸入不帶token，恰為{ clientId }，行為同未提供本選項時)。給予函數時，每輪輪詢前呼叫(不帶參數)，將其回傳之字串放於輪詢輸入之固定鍵__sysToken__(非字串取空字串)，供伺服端opt.verifyPolling驗證，伺服端交使用端監聽(clientEnter等)之前剝除此鍵(不論是否提供verifyPolling，放行後才交付)；每輪重新取得，故token可輪替；首輪於建構完成後立即發出：getToken同步回傳字串者首輪即帶該token，同步回傳非字串者(例如token尚未備妥而回傳undefined)首輪帶空字串(要求token之伺服端會拒絕該輪)，回傳Promise(例如async函數)者首輪等其resolve後才發出(取得期間不發出輪詢，resolve之值非字串者取空字串)。getToken拋錯或reject時該輪不發出輪詢，以{ msg: '[sys:polling] error', err }通知並轉為未連線，下一輪重新取得；取得token期間呼叫clearBroadcast者，其後不發出輪詢、不派發事件(本套件不中止使用端之getToken，惟其結果被丟棄)。token隨每次輪詢明文送出，傳輸安全(例如HTTPS)由使用端與通訊層負責。給了非函數(undefined與null除外)時建構拋錯(opt.getToken is not a function)
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，預設null(未給或非函數時不組事件物件，行為、時序與效能同未提供)，供測試與診斷以事件(而非等待毫秒)同步。於內部事件發生當下同步呼叫，e為凍結之事件物件{ type, ... }(欄位皆為原始值)；回調不帶接收者呼叫，其同步拋錯與回傳之rejection皆忽略，不影響輪詢與結果，回傳值不使用。type有：start(建構完成起輪詢，ms為輪詢間隔)、tick(輪詢計時器每次觸發〔含建構後立即之首輪〕，n為已開始之輪數，skipped為前一輪尚在途而本次略過〔不重入〕；於本事件之回調內停止者該輪不發出，不呼叫getToken與通訊物件之execute，不再通知request)、request(對通訊物件發出第n輪之輪詢，token為布林，表示該輪輸入是否帶token〔有給getToken者為true〕，不含token之值；getToken拋錯或reject之該輪不發出；於本事件之回調內停止者該輪亦不發出，不呼叫通訊物件之execute)、result(第n輪結果，reason為'ok'〔合格回應，msgs為回應之訊息數〕、'invalid'〔回應不合協定〕或'error'〔execute之reject、同步拋錯、未回傳Promise、getToken拋錯或reject〕，ok為reason是否為'ok'；皆早於該輪對應事件之派發)、emit(本套件事件已排定於1ms後派發，name為事件名)、deliver(事件已派發而監聽器皆已呼叫完，name為事件名，ok為監聽器是否皆未拋錯，final恆為false)、report(本套件改以error事件或診斷輸出〔console.error或opt.funLog〕通報：src為'listener'〔監聽器拋錯，name為其事件名；監聽器拋錯而error監聽器亦拋錯時，先通知後者〔name為'error'、via為'console'〕再通知原事件之通報〔via為'event'〕〕或'error'〔本套件自發之error於無error監聽者〕，msg為其描述字串，via為'event'或'console')、stop(clearBroadcast首次呼叫完成，inflight為停止時是否有進行中之輪詢〔已開始而尚未結算者，含尚未發出請求者，例如取得token期間，或停止於tick、request之回調內〕)。停止後除停止當下已在進行之那次派發之deliver與report外不再通知；停止前已排定而於停止後被閘門丟棄之事件不通知；回調內停止者，其後本應接續之動作(發出該輪輪詢、呼叫getToken、通知後續事件)皆不執行
  * @param {Boolean} [opt.logDetail=false] 輸入診斷輸出是否還原為遮罩後之細節(供除錯)，預設false。本套件之診斷輸出(error事件無監聽者時之error、停止後或error監聽器之監聽器拋錯)一律經wsemi之getDiag：預設false時只輸出固定標籤與安全摘要{ src, name, errType, errCode }，不含值(err可能含token或使用者識別)；true時console輸出遮罩後之細節(憑證樣式與getToken所得之token〔最近64個〕皆遮罩為***)。有給(非undefined、null)但非布林值時建構即同步拋錯(invalid opt.logDetail)，先於任何資源之配置
  * @param {Function} [opt.funLog=null] 輸入診斷輸出函數，格式為(label, safe, detail)=>{}，預設null。給予時診斷輸出只交給它(不寫console，logDetail不作用)，detail為遮罩後之細節；其同步拋錯與回傳之rejection皆吞下，不影響本套件；帶屬性noDetail===true者只以(label, safe)呼叫。有給(非undefined、null)但非函數時建構即同步拋錯(invalid opt.funLog)
- * @returns {Object} 回傳事件物件，可監聽openOnce、open、broadcast、error事件，另掛載clearBroadcast函數供停止輪詢。輪詢回應須為陣列且元素皆為具字串mode之物件(本套件伺服端之回覆形狀)，否則整包視為輪詢失敗(err為回應原值)且不視為已連線；只派發mode為broadcast之訊息，其他mode略過。openOnce於第一次收到合格回應時發出一次；open於由未連線轉為連線時發出(首次或失敗後恢復)；broadcast帶伺服端所廣播之data。每輪輪詢失敗(含通訊物件execute之reject〔例如被伺服端opt.verifyPolling以固定訊息[sys:polling] permission denied拒絕〕、同步拋錯、未回傳Promise、getToken拋錯或reject，及回應不合協定)發一則{ msg: '[sys:polling] error', err }並轉為未連線，恢復時再發open，不另提供斷線事件；同一事件物件上另有通訊物件自身之error(例如WConverhpClient每次嘗試失敗之訊息)，不代表該輪失敗。傳遞為至多一次：兩次成功輪詢之間隔達伺服端在線逾時、或伺服端之回覆送不到時，期間或同批之廣播遺失。clearBroadcast為停止並釋放，可重複呼叫，其後不再派發本套件之事件(含停止前已排定、停止時在途之輪詢結果)，並中止停止時在途之輪詢請求：通訊物件支援execute之opt.signal者(例如WConverhpClient 2.1.8以上)，該請求不再重試、不再發出其error與重試訊息、不再呼叫getToken，停止後本套件除已排定之派發計時器(1ms內觸發而不派發)外不再持有計時器與在途之請求(行程可立即結束)；伺服端已開始處理之該次輪詢照常完成，其取走之廣播隨之遺失(同傳遞為至多一次)；通訊物件不支援者(例如WConverhpClient 2.1.7以前)，該請求照常完成或重試並發出其自身之error，惟其結果不派發。中止只及於本套件之輪詢請求，同一事件物件上之其他呼叫不受影響；於監聽器內呼叫clearBroadcast時，該次派發(含通訊物件之error事件)之其餘監聽器仍會收到該事件；停止後之監聽器拋錯以診斷輸出輸出(見opt.logDetail、opt.funLog)。error事件之內容一律為{ msg, err }，msg為描述字串、err為原因(原始錯誤或出錯之值)；本套件之error於派發當下無error監聽者時改以診斷輸出輸出(預設為console.error只輸出固定標籤與安全摘要{ src, errType, errCode }，不含err之值——其可能含token或使用者識別，例如opt.getToken所拋之值或不合協定之回應原值；opt.logDetail為true時輸出遮罩後之細節，opt.funLog給予時只交給它；error事件之內容仍為原值{ msg, err }、不遮罩，使用端自行輸出時須自行處理)；監聽器之同步拋錯不會使行程崩潰，改以error事件通知，內容為{ msg: 'listener of event[x] error', err }(x為事件名、err為所拋之值)；無error監聽者、停止後、或拋錯者本身為error監聽器時，該拋錯改以診斷輸出輸出(label為[w-serv-broadcast] listener of event[x] error，摘要含src為'listener'與name為事件名，不含所拋之值)，監聽器拋錯而error監聽器亦拋錯時，後者亦以診斷輸出輸出(x為error)。惟依EventEmitter規範，同一次派發中先拋錯之監聽器會中止該次派發，其後之監聽器不再被呼叫；async監聽器之reject不被攔截，須由監聽器自行處理
+ * @returns {Object} 回傳事件物件，可監聽openOnce、open、broadcast、error事件，另掛載clearBroadcast函數供停止輪詢。輪詢回應須為陣列且元素皆為具字串mode之物件(本套件伺服端之回覆形狀)，否則整包視為輪詢失敗(err為回應原值)且不視為已連線；只派發mode為broadcast之訊息，其他mode略過。openOnce於第一次收到合格回應時發出一次；open於由未連線轉為連線時發出(首次或失敗後恢復)；broadcast帶伺服端所廣播之data。每輪輪詢失敗(含通訊物件execute之reject〔例如被伺服端opt.verifyPolling以固定訊息[sys:polling] permission denied拒絕〕、同步拋錯、未回傳Promise、getToken拋錯或reject，及回應不合協定)發一則{ msg: '[sys:polling] error', err }並轉為未連線，恢復時再發open，不另提供斷線事件；同一事件物件上另有通訊物件自身之error(例如WConverhpClient每次嘗試失敗之訊息)，不代表該輪失敗。傳遞為至多一次：兩次成功輪詢之間隔達伺服端在線逾時、或伺服端之回覆送不到時，期間或同批之廣播遺失。clearBroadcast為停止並釋放，可重複呼叫，其後不再派發本套件之事件(含停止前已排定、停止時在途之輪詢結果)，於opt.onTrace之tick或request回調內呼叫者該輪不再發出(不呼叫getToken與通訊物件之execute)，並中止停止時在途之輪詢請求：通訊物件支援execute之opt.signal者(例如WConverhpClient 2.1.8以上)，該請求不再重試、不再發出其error與重試訊息、不再呼叫getToken，停止後本套件除已排定之派發計時器(1ms內觸發而不派發)外不再持有計時器與在途之請求(行程可立即結束)；伺服端已開始處理之該次輪詢照常完成，其取走之廣播隨之遺失(同傳遞為至多一次)；通訊物件不支援者(例如WConverhpClient 2.1.7以前)，該請求照常完成或重試並發出其自身之error，惟其結果不派發。中止只及於本套件之輪詢請求，同一事件物件上之其他呼叫不受影響；於監聽器內呼叫clearBroadcast時，該次派發(含通訊物件之error事件)之其餘監聽器仍會收到該事件；停止後之監聽器拋錯以診斷輸出輸出(見opt.logDetail、opt.funLog)。error事件之內容一律為{ msg, err }，msg為描述字串、err為原因(原始錯誤或出錯之值)；本套件之error於派發當下無error監聽者時改以診斷輸出輸出(預設為console.error只輸出固定標籤與安全摘要{ src, errType, errCode }，不含err之值——其可能含token或使用者識別，例如opt.getToken所拋之值或不合協定之回應原值；opt.logDetail為true時輸出遮罩後之細節，opt.funLog給予時只交給它；error事件之內容仍為原值{ msg, err }、不遮罩，使用端自行輸出時須自行處理)；監聽器之同步拋錯不會使行程崩潰，改以error事件通知，內容為{ msg: 'listener of event[x] error', err }(x為事件名、err為所拋之值)；無error監聽者、停止後、或拋錯者本身為error監聽器時，該拋錯改以診斷輸出輸出(label為[w-serv-broadcast] listener of event[x] error，摘要含src為'listener'與name為事件名，不含所拋之值)，監聽器拋錯而error監聽器亦拋錯時，後者亦以診斷輸出輸出(x為error)。惟依EventEmitter規範，同一次派發中先拋錯之監聽器會中止該次派發，其後之監聽器不再被呼叫；async監聽器之reject不被攔截，須由監聽器自行處理
  * @example
  *
  * import WConverhpClient from 'w-conver-hapi/src/WConverhpClient.mjs'
@@ -157,10 +157,16 @@ function WServBroadcastClient(instWConverClient, opt = {}) {
     }
 
     //execPolling, 對通訊物件發出一次輪詢請求: 進度回呼不取參數, 通訊物件不帶參數呼叫亦不拋錯; 第4參數帶本實體之signal, 停止時中止(不支援opt.signal之通訊物件忽略之)
+    //觀察回調(onTrace)於內部事件當下同步呼叫, 使用端可能於回調內呼叫clearBroadcast: 每個trace之後、其後之動作之前判斷是否已停止(見tick), 已停止者不發出
+    //  只有onTrace回調能在此處之同步區段內使cleared改變(同步區段內無其他使用端程式), 故判斷置於trace區塊內, 未給onTrace者不增加任何呼叫
+    //  已停止者回傳已結算為null之Promise: 呼叫端之.then以停止判斷略過(同取得token期間已停止者), 不呼叫通訊物件之execute
     let nRound = 0
     let execPolling = (input) => {
         if (trace) {
             trace('request', { n: nRound, token: haskey(input, pollingTokenKey) })
+            if (cleared) {
+                return Promise.resolve(null)
+            }
         }
         return instWConverClient.execute('[sys:polling]', input, () => {}, { signal: ac.signal })
     }
@@ -168,7 +174,7 @@ function WServBroadcastClient(instWConverClient, opt = {}) {
     //pollOnce, 一輪輪詢, 回傳通訊物件execute之結果(未回傳Promise者由呼叫端之.then拋錯並以失敗通知)
     //未給getToken: 同步發出, 輸入恰為{ clientId }(行為同現行)
     //給了getToken: 先取得token(同步呼叫, 其拋錯或reject即該輪失敗, 由呼叫端以輪詢失敗通知, 不發出輪詢), 放於固定鍵後發出; 非字串之token取空字串(傳輸時undefined之欄位會消失)
-    //取得token期間已停止者不發出輪詢(其後之結果由呼叫端之停止判斷略過)
+    //取得token期間已停止者不發出輪詢(其後之結果由呼叫端之停止判斷略過); request之觀察回調內停止者亦不發出(見execPolling, 回傳null)
     let pollOnce = () => {
         if (getToken === null) {
             return execPolling({ clientId })
@@ -208,6 +214,13 @@ function WServBroadcastClient(instWConverClient, opt = {}) {
         let n = nRound
         if (trace) {
             trace('tick', { n, skipped: false })
+
+            //check, tick回調內停止者本輪不發出(不呼叫getToken、不發出請求、不通知request與result), 同步收尾
+            //不變式: execIng為true若且唯若有已開始而尚未收尾之輪(其收尾為下方之finally或catch, 或本處之早退); 早退者須自行解除, 否則其後無人解除
+            if (cleared) {
+                execIng = false
+                return
+            }
         }
 
         //execute, 以try包住: execute同步拋錯(例如通訊物件無execute)或未回傳Promise時, 於計時器回呼內即成uncaughtException而使行程崩潰, 故改以error事件通知

@@ -203,3 +203,15 @@
 - 事實:`setTimeout(fn, -1)` 在 Node 24 印 `TimeoutNegativeWarning` 且實際延遲 1ms,之後同一行程再給負值不再警告.同一 mocha worker 先前建構過之前端會耗掉它,於本行程掛 `process.on('warning')` 之案對變異 `0 → -1` 仍存活;改於全新子行程建構並完成首輪即擊殺.
 - 做法:斷言「不發出執行環境警告」之案一律以子行程跑(見 `test/unit-client-first-poll.test.mjs` 之 `runWarnChild`);0、1、undefined 之延遲 Node 一律正規化為 1ms,屬等價變異.
 
+### E38 觀察回調內停止:盤「回調之後接著做事」之站點,要列全部 `trace(` 而非只看被點名者(2026-12-21,bc1424;規則 R16)
+
+- 事實:`opt.onTrace` 於內部事件當下同步呼叫,使用端可在回調內 `clearBroadcast()`.外部審查只點名 `tick`、`request` 兩處;以 `grep -n "trace(" src/*.mjs` 盤得 20 站(前端 9、派發 8、伺服端 3):經 `genEeEmit` 派發者(result/deliver/report 等)已由「排程時與派發時各判一次停止」之閘門涵蓋,伺服端各站之後無「發出請求或取外部值」之動作;只有 `tick`(之後取 token 並發輪詢)與 `execPolling`(之後呼叫通訊物件之 `execute`)二站缺判斷.兩站之後之動作有外部副作用(呼叫 `getToken`、送出請求),這類站點才須在 trace 之後判停止;單純再發事件者靠派發閘門即足.
+- 做法:修正放在 `if (trace)` 內,未給 `onTrace` 時零成本;`tick` 之 `execIng` 於 trace 之前即設為 true(維持不可重入),早退時須自行解除(不變式:`execIng` 為 true 若且唯若有已開始而尚未收尾之輪;停止後不再有下一輪,故解除與否外部不可觀察,以 mutcheck 自訂成對變異證實為等價).`stop.inflight` 語意隨之明定為「有已開始而尚未結算之輪(含尚未發出請求者)」,於 tick/request 回調內停止者為 true.
+- 測試:否定斷言(不發出、不呼叫 `getToken`、不再通知)以「事件序列 + `settle()`(setImmediate 加兩次 `setTimeout(0)`)」為閘門,不用固定毫秒等待;對照案(回調內未停止)釘住既有時序.修前紅 12 案(tick、request 各 6)、其餘為釘住既有閘門者(修前即綠,屬回歸守門).
+
+### E39 mutcheck 不變異賦值與 `return` 敘述;`cond-neg` 之懸置以縮範圍重跑擊殺(2026-12-21,bc1424)
+
+- 事實:`tools/mutcheck.mjs` 之預設運算子只涵蓋條件取反(cond-neg)、回傳值改動(ret-change)、引數置未定(arg-undef)等,對 `execIng = false`、獨立之 `return` 不產生變異;故「早退時解除狀態旗標」「早退之 return」類改動須以 `--custom <規格.json>` 補自訂變異(成對:移除、改為相反值),等價者以成對變異皆存活 + 邏輯推演處置.
+- 事實:`cond-neg` 使 `cleared` 判斷恆反向時,整個套件之非同步案會懸置而 `timeout`(不算殺);以 `--rerun <輸出夾> --ids <id> --test-files <相關三檔> --test-timeout 30000 --bail` 重跑,使其以新增紅案現形(本輪 0.3~0.4 秒即殺).
+- 做法:改碼定稿後先 `--dry` 看變異數與行號,再依上列兩點預備自訂變異與重跑指令.
+

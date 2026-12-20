@@ -114,7 +114,7 @@
 - 緣由:輪詢、在線偵測、修剪與 1ms 脫勾派發皆由計時器驅動,以「等 N 毫秒後斷言」同步者於負載下計時器延遲而偶發失敗(經驗 E11:`timePolling 30`、200ms 內至少 2 則 error,平行跑第 4 次只得 1 則).
 - 規則:
   1. 兩端建構子皆收 `opt.onTrace`(選用,JSDoc 列舉事件),事件為凍結之 `{ type, ... }`、欄位皆原始值、不帶接收者呼叫、回調拋錯與回傳 rejection 皆忽略、回傳值不用;未給或非函數時不組事件物件(`getTrace` 回 null,各站點 `if (trace)`);**單一擁有者** `wsemi/src/getTrace.mjs`,本套件不自寫等價實作.
-  2. 派發之三種事件(`emit`、`deliver`、`report`)由 `src/genEeEmit.mjs` 單一擁有(兩端共用,傳入 `opt.trace`);兩端各自之事件在各自站點.**停止後不再通知**,例外:停止當下已在進行之那次派發之 `deliver`/`report`,與伺服端補發事件之 `emit`/`deliver`/`report`;停止閘門丟棄之事件不通知.
+  2. 派發之三種事件(`emit`、`deliver`、`report`)由 `src/genEeEmit.mjs` 單一擁有(兩端共用,傳入 `opt.trace`);兩端各自之事件在各自站點.**停止後不再通知**,例外:停止當下已在進行之那次派發之 `deliver`/`report`,與伺服端補發事件之 `emit`/`deliver`/`report`;停止閘門丟棄之事件不通知;回調內停止者其後動作之判斷見 R16.
   3. 測試以「等第 N 個事件」為同步點(`test/tools/tracer.mjs` 之 `genTracer`:`wait(cond, n, from)`,防懸置上限用模組載入時保存之真實 `setTimeout`);不以固定等待後斷言肯定結果.否定斷言(未派發某事件)之觀察窗只在「排定在先之計時器必先於其後排定且到期較晚者觸發」成立時用短等待(如 `delay(5)`),連鎖計時器(在線偵測 1ms 後再派發 1ms)改假時鐘.
   4. 在線逾時(固定 10 秒)、修剪(1 秒)本身即規格者以 `node:test` 之 `mock.timers`(含 `Date`)驗證,**逐毫秒推進**(`test/tools/helpers.mjs` 之 `advance`):單次 `tick(n)` 時鐘先跳至終點,其間新排定之計時器不執行且 `Date.now()` 為終點值(2026-10-29 實測).
   5. 真實伺服器(`WConverhpServer`)之就緒不用固定等待:`test/tools/serverReady.mjs` 之 `waitServerReady` 以 `WConverhpClient` 對其發探測請求(`waitFun` 輪詢,臨時掛一個只回應探測之 execute 監聽、就緒後移除)——WConverhpServer 未提供就緒事件或 Promise(屬 w-conver-hapi,本套件不改).
@@ -164,6 +164,44 @@
 - 站點:`Cl` 之 `let tick`、`tFirst = setTimeout(tick, 0)`、`t = setInterval(tick, timePolling)`、`clearBroadcast` 內之 `clearTimeout(tFirst)`(皆已套);伺服端無前端輪詢,不適用.
 - 測試:`test/unit-client-first-poll.test.mjs`(6 案:首輪立即與事件順序、不於建構子內同步、假時鐘釘住 1/T/2T/3T 之時點、首輪在途不重入、首輪前停止含 `start` 回調內停止、建構與首輪不使執行環境印出計時器警告〔全新子行程〕).
 
+### R16 觀察回調之後、其後動作之前判斷是否已停止(2026-12-21 bc1424,外部審查,主控判定)
+
+- 緣由:`opt.onTrace` 之回調於內部事件當下同步呼叫,使用端可能在回調內呼叫 `clearBroadcast()`.修前前端 `tick` 於 `trace('tick')` 之後未判斷是否已停止即呼叫 `pollOnce()`,`execPolling` 於 `trace('request')` 之後直接呼叫 `execute`:於這兩個回調內停止者,該輪仍發出輪詢(給了 `getToken` 者仍呼叫 `getToken`),停止後仍通知 `request`、`result`(與 JSDoc「停止後除停止當下已在進行之那次派發之 deliver 與 report 外不再通知」不符).
+- 規則:
+  1. 每個 `trace` 呼叫之後、其後動作之前須判斷是否已停止;已停止者不發出輪詢、不呼叫 `getToken`、不再通知(停止當下已在進行之那次派發之 `deliver`/`report` 與伺服端補發除外,見 R13-2).依其後動作之性質:其後動作為「經 `eeEmit` 之事件」者,由 `eeEmit` 於排定時與派發當下之停止閘門涵蓋(R01),不重複判斷;其後動作為「取得 token 或發出請求」者,於 `trace` 之後明確判斷(站點 C2、C4).
+  2. 判斷置於 `if (trace)` 區塊內:只有 `onTrace` 回調能在該同步區段內使 `cleared` 改變,未給 `onTrace` 者不增加任何呼叫(行為、時序與效能同修前).
+  3. 不變式:`execIng` 為 true 若且唯若有已開始而尚未收尾之輪(收尾為 `finally`、`catch` 或 `tick` 回調內停止之早退);早退者自行解除.停止為終態、計時器已清,其後無下一輪,故停止後 `execIng` 之值不可觀察(成對變異:移除重置與改為 true 皆存活,見報告).`stop` 之 `inflight` 語意為「有進行中之輪詢」(本輪已開始而尚未結算,含尚未發出請求者,例如取得 token 期間),故停止於 `tick`、`request` 回調內者為 true,與取得 token 期間停止者一致.
+  4. 已停止者 `execPolling` 回傳已結算為 `null` 之 Promise:與取得 token 期間已停止者同路徑,由呼叫端 `.then(res)` 首行之 `if (cleared) return` 略過,結算值不被讀取.
+- 盤點:`grep -n "trace(" src/*.mjs`(命中 20 處,與下表逐一對應;命中數變動即須回頭補表).
+- 站點表(`Cl`=`src/WServBroadcastClient.mjs`、`Sv`=`src/WServBroadcastServer.mjs`、`Ge`=`src/genEeEmit.mjs`;行號以 `grep -n` 重定位為準):
+
+| # | 站點 | 其後之動作 | 須判停止 | 處置 |
+|---|---|---|---|---|
+| C1 | `Cl` `trace('stop')`(`clearBroadcast` 末) | 無 | 否 | 不適用 |
+| C2 | `Cl` `trace('request')`(`execPolling`) | 呼叫通訊物件之 `execute` | **是** | **本輪新套**:`if (cleared)` 回傳已結算為 null 之 Promise;修前紅 |
+| C3 | `Cl` `trace('tick', skipped:true)` | `return` | 否 | 不適用 |
+| C4 | `Cl` `trace('tick', skipped:false)` | `pollOnce()`(呼叫 `getToken`、發出請求) | **是** | **本輪新套**:`if (cleared) { execIng = false; return }`;修前紅 |
+| C5 | `Cl` `trace('result', invalid)` | `failPolling` → `eeEmit('error')` | 已由 `eeEmit` 閘門涵蓋 | 已套(排定時判斷 `isCleared`);測試釘住(綠於修前) |
+| C6 | `Cl` `trace('result', ok)` | `eeEmit` openOnce/open/broadcast 與 `connFirst`/`connIng` 寫入 | 已由 `eeEmit` 閘門涵蓋 | 已套;停止後狀態寫入無讀取者;測試釘住 |
+| C7 | `Cl` `trace('result', error)`(`.catch`) | `failPolling` → `eeEmit('error')` | 已由 `eeEmit` 閘門涵蓋 | 已套;測試釘住 |
+| C8 | `Cl` `trace('result', error)`(`tick` 之 `catch`) | `failPolling`、`execIng = false`(收尾須執行) | 已由 `eeEmit` 閘門涵蓋;收尾不可略過 | 已套;不得早退;測試釘住(execute 同步拋錯) |
+| C9 | `Cl` `trace('start')` | `return` | 否 | 不適用(首輪前停止由 R15 之 `clearTimeout(tFirst)` 與測試涵蓋) |
+| G1 | `Ge` `trace('report', via:'console')`(`reportListener` 之停止後/error 監聽器/無監聽者路徑) | `return` | 否 | 不適用 |
+| G2 | `Ge` `trace('report', error 監聽器拋錯, via:'console')` | 緊接通知原事件之 `report`(via:'event') | 否(契約) | 不適用:同一次派發之 `report` 於停止後照常通知(JSDoc 明載) |
+| G3 | `Ge` `trace('report', via:'event')` | 無 | 否 | 不適用 |
+| G4 | `Ge` `trace('report', src:'error', via:'console')` | `return false` | 否 | 不適用 |
+| G5 | `Ge` `trace('deliver')` | `reportListener`(於呼叫當下判斷 `isCleared()`) | 已涵蓋 | 已套:停止於 deliver 回調內者通報改走診斷輸出(via:'console'),不發 error 事件;測試釘住 |
+| G6 | `Ge` `trace('report', 'internal error')` | `return false` | 否 | 不適用 |
+| G7 | `Ge` `trace('emit')`(`eeEmit`) | 無(事件已排定,派發當下受閘門) | 否 | 不適用 |
+| G8 | `Ge` `trace('emit', final)`(`eeEmit.final`) | 無 | 否 | 不適用 |
+| S1 | `Sv` `trace('alive')`(轉交 wsemi alive 之 enter/leave/tick/stop) | wsemi alive 續行 `evEmit('message')` → 本套件 message 監聽:`broadcastMessages.delete`、`delivered` 查寫、`eeEmit` | 已涵蓋 | 已套:停止後 `broadcastMessages` 為新 Map、`delivered` 已清、`eeEmit` 受閘門;alive 自身之停止判斷在 wsemi(`alive.mjs` 之 `cleared`);測試釘住 enter 與 leave |
+| S2 | `Sv` `trace('stop')` | 無 | 否 | 不適用 |
+| S3 | `Sv` `trace('prune')` | 無(計時器回呼末行) | 否 | 不適用;測試釘住(回調內停止後不再修剪) |
+
+  全集 20 處:須判而本輪新套 2(C2、C4)、已由閘門涵蓋而已套 6(C5、C6、C7、C8、G5、S1)、不適用 12(C1、C3、C9、G1、G2、G3、G4、G6、G7、G8、S2、S3);未套 0.伺服端無同形缺陷(S1~S3 皆無需新增判斷).
+- 不涵蓋:wsemi `alive` 內部於其 trace 之後之處理(其自身以 `cleared` 判斷,屬 wsemi);`onTrace` 回調內呼叫 `mock.timers.tick` 使 `tick` 重入之病態情形(`execIng` 先於 `trace('tick')` 設為 true 之既有順序不動,保持不重入).
+- 測試:`test/unit-client-stop-in-trace.test.mjs`(18 案:tick 回調內停止 6〔未給/sync/async `getToken` × 首輪/第 2 輪〕、request 回調內停止 6〔同〕、result 回調內停止 4〔合格/不合協定/reject/同步拋錯〕、deliver 回調內停止 1、未停止之對照 1)、`test/unit-server-stop-in-trace.test.mjs`(3 案:alive enter、alive leave、prune).以事件同步,否定斷言之觀察窗為 `setImmediate` 加兩個計時器階段(停止後本應不發生之動作皆排定在先).修前紅(新案對修前 src):12 failing(tick 6、request 6),其餘 9 案綠於修前(釘住既有閘門).變異:`mutcheck` 4 項(改動行)+ 自訂 6 項,見報告.
+
 ## 2. 已知限制(刻意不修或範圍外)
 
 - L1 停止時有輪詢在途而通訊物件不支援 opt.signal(WConverhpClient ≤ 2.1.7、或包裝 execute 而只轉交 3 個參數者):該請求照常完成或重試並發其自身 error,行程待其結束;本套件只丟棄其結果(R01;已載 JSDoc).生產堆疊之通訊物件由 w-serv-hapi 建立,其升至 w-conver-hapi ≥ 2.1.8 後 R10 才在生產堆疊生效.(原載「通訊物件仍重試並發其自身 error,本套件無法中止(execute 無中止介面;裁決 Q8)」,2026-10-13 依 w-conver-hapi 2.1.8 改寫,見 R10.)
@@ -195,7 +233,8 @@
 - (broadcast-run02,主控任務 20261023213314,待發布,與 run01 同批;主控 2026-10-24 裁定)**未提供 verifyPolling 時亦剝除輪詢輸入中的 `__sysToken__`**(取代 run01「僅注入時剝」):輸入含自有鍵 `__sysToken__` 者,clientEnter、clientLeave、getClients 之 data 為去鍵副本,呼叫端原物件不動;不含該鍵者行為與修前完全相同(原物件交付、同步回應).可見差異只限含該鍵之輸入,而該鍵只有設了 `getToken` 之新版前端才會送出(自有套件庫內使用端 w-serv-webdata 目前未送).
 - (broadcast-run03,主控任務 20261023213314,待發布,版號由主控決定;相容)**離線時先清除該 clientId 之佇列,才發出 clientLeave/clientChange**(R12):修前佇列由 1 秒修剪計時器於離線後最多 1 秒才刪,期間以同一 clientId 輪詢者(例如在 clientLeave 內解除 clientId 與身分綁定後、他人重新綁定同一 clientId)會取得離線者遺留之廣播.可見差異只有:clientLeave 發出時 `getMessages()` 已無該鍵;離線後、重新輪詢前之 `broadcast` 不再進入該 clientId 之舊佇列;其後以同一 clientId 輪詢者得新空佇列.事件名、順序(clientLeave 先於 clientChange)、payload 與在線偵測(10 秒)皆不變.
 - (broadcast 第 158 項,主控任務 20261031101856,待發布,版號由主控決定;**破壞性:輸出格式**)**本套件不再以 console 輸出錯誤值**(R14):修前無 error 監聽者時 `console.error('[w-serv-broadcast] <msg>', err)` 輸出原 `err`,wsemi `evEmit` 另輸出 `[wsemi w-serv-broadcast] listener of '<事件>' threw:` 加所拋之原值(監聽器拋錯且無 error 監聽者、error 監聽器自身拋錯、通報時 error 監聽器再拋錯);修後只輸出 `[w-serv-broadcast] <msg>`(監聽器拋錯為 `listener of event[<事件>] error`,error 監聽器亦同)加安全摘要 `{ src, name?, errType, errCode? }`;`opt.logDetail:true` 或 `opt.funLog` 取遮罩後之細節.剖析舊輸出文字者須更新.新增兩端 `opt.logDetail`(非布林拋錯)、`opt.funLog`(非函數拋錯);error 事件內容 `{ msg, err }`、事件順序、停止語意不變;觀察回調新增 `report`(`src:'listener'`,`name:'error'`,`via:'console'`,error 監聽器拋錯時)與 `report`(`src:'error'`,`msg:'internal error'`,`via:'console'`,派發函數內部失敗).`wsemi` 依賴範圍升至 `^1.9.33`(`getDiag`).
-- (2026-12-20 bc1409,Gitea #369,待發布,版號由主控決定;**可見行為改變,API 相容**)**前端建構後立即輪詢一次**(R15):修前第一次 `[sys:polling]` 於建構後一個 `timePolling`(預設 2 秒)才發出;修後於建構子回傳後立即發出,其後週期不變.可見差異:`openOnce`/`open`、伺服端 `clientEnter` 早約一個週期;監聽須於 `new` 之後同步掛上;有 `getToken` 者 token 須於建構時即可取得,否則首輪帶空字串(要求 token 之伺服端拒絕一次、前端多一則 `error`;公開輪詢且以首次放行綁定身分之使用端另須注意空身分綁定);伺服端尚未監聽時首輪連線失敗,由通訊物件重試.
+- (2026-12-20 bc1409,Gitea #369,待發布,版號由主控決定;**可見行為改變,API 相容**)**前端建構後立即輪詢一次**(R15):修前第一次 `[sys:polling]` 於建構後一個 `timePolling`(預設 2 秒)才發出;修後於建構子回傳後立即發出,其後週期不變.可見差異:`openOnce`/`open`、伺服端 `clientEnter` 早約一個週期;監聽須於 `new` 之後同步掛上;有 `getToken` 者,同步回傳字串者首輪即帶該 token,回傳 Promise(如 async 函數)者首輪等其 resolve 後才發出(取得期間不發出輪詢),只有同步回傳非字串者(如 token 尚未備妥而回傳 undefined)首輪才帶空字串(要求 token 之伺服端拒絕一次、前端多一則 `error`;公開輪詢且以首次放行綁定身分之使用端另須注意空身分綁定;此句於 2026-12-21 bc1424 由「須於建構時即可取得」更正,行為未變);伺服端尚未監聽時首輪連線失敗,由通訊物件重試.
+- (2026-12-21 bc1424,外部審查,待發布,版號由主控決定;**可見行為改變,僅及於在 `onTrace` 之 `tick`/`request` 回調內停止者,API 相容**)**前端於 `onTrace` 之 `tick` 或 `request` 回調內呼叫 `clearBroadcast()` 者,該輪不再發出**(R16):修前該輪仍發出(給了 `getToken` 者仍呼叫 `getToken`、仍呼叫通訊物件之 `execute`、停止後仍通知 `request`);修後不呼叫 `getToken`(tick 回調內停止)、不呼叫 `execute`、不再通知 `request`/`result`,`stop` 之 `inflight` 為 true(本輪已開始而尚未結算).未給 `onTrace`、或回調內未停止者,輪詢時序、事件順序與內容與修前完全相同.另更正文件:`opt.getToken` JSDoc 與 README 〈Upgrade Notes〉原稱「token 須於建構時即可取得,否則首輪帶空字串」,實作為同步回傳非字串者才帶空字串、回傳 Promise 者首輪等其 resolve 後才發出(行為未變,只改敘述);README 之 `request` 事件 `token` 欄位明載為布林(是否帶 token,不含 token 值).
 - (主控任務 20261013214634 之 run02 實作,待發布,預期 1.1.9)前端:①建構時要求執行環境內建 AbortController,缺者拋 `AbortController is not available`(Node 14.17 以前、Chrome 65 以前等;裁決 Q1);②輪詢之 execute 多帶第 4 參數 `{ signal }`——自訂通訊物件之第 4 參數另有語意者受影響,包裝 execute 者須原樣轉交;③clearBroadcast 中止在途之輪詢請求——通訊物件支援 opt.signal 時,停止後不再有該請求之重試、error、重試訊息與 getToken 呼叫,伺服端於驗證中被中斷時記一則其自身之 error(L7).API 不變.版號由主控決定.
 
 ## 5. 測試對照
@@ -221,10 +260,12 @@
 | `test/unit-trace-client.test.mjs` | unit | R13(前端 `opt.onTrace`:事件內容與順序、凍結/無接收者/原始值、P3/P4 五種回調) | 12 |
 | `test/unit-trace-server.test.mjs` | unit(含假時鐘) | R13(伺服端 `opt.onTrace`:alive 轉交、prune、補發與 stop、凍結/無接收者/原始值、P3/P4 五種回調) | 9 |
 | `test/unit-diag-output.test.mjs` | unit | R14(預設只輸出標籤與安全摘要:伺服端 7 路徑+內部失敗 1、前端 5 路徑;有 error 監聽者時不輸出且 `err` 原值;`logDetail`/`funLog`/`noDetail`/funLog 拋錯;token 遮罩;建構提示;建構期型別檢核 4 案) | 27 |
+| `test/unit-client-stop-in-trace.test.mjs` | unit | R16(前端 `onTrace` 回調內停止:tick/request 各 6 案〔未給/sync/async getToken × 首輪/第 2 輪〕、result 4 案、deliver 1 案、未停止對照 1 案) | 18 |
+| `test/unit-server-stop-in-trace.test.mjs` | unit(含假時鐘) | R16(伺服端 alive enter/leave、prune 回調內停止) | 3 |
 | `test/tools/helpers.mjs` | 共用工具(非測試;`advance` 為假時鐘逐毫秒推進) | — | — |
 | `test/tools/tracer.mjs` | 共用工具(非測試;`genTracer` 記錄 `onTrace` 事件並提供 `wait(cond, n, from)`) | R13 | — |
 | `test/tools/serverReady.mjs` | 共用工具(非測試;`waitServerReady` 以連線探測待真 WConverhpServer 可服務) | R13 | — |
 | `test/tools/loadTrial.mjs`、`loadPreload.mjs` | 負載試驗執行器(非測試;複製自 wsemi `test/tools/`,不跨套件引用路徑) | R13(P7) | — |
 | `test/tools/childClientStop.mjs` | 子行程工具(非測試;真 WConverhpClient + 本套件前端,停止後不呼叫 process.exit) | R10 | — |
 
-執行:`npm test`(`mocha --parallel "test/*.test.mjs" --timeout 180000`),2026-10-13 run02 後 73 passing;2026-10-13 夜(主控任務 20261013214634 之 run02)後 85 passing;2026-10-23 broadcast-run01 後 127 passing(85 + 新增 42);2026-10-24 broadcast-run02 後 131 passing(85 + 新增 46);2026-10-24 broadcast-run03 後 145 passing(131 + 新增 14);2026-12-20 bc1409 後 199 passing(193 + 新增 6);單檔:`npx mocha --no-parallel <檔> --timeout 180000`.
+執行:`npm test`(`mocha --parallel "test/*.test.mjs" --timeout 180000`),2026-10-13 run02 後 73 passing;2026-10-13 夜(主控任務 20261013214634 之 run02)後 85 passing;2026-10-23 broadcast-run01 後 127 passing(85 + 新增 42);2026-10-24 broadcast-run02 後 131 passing(85 + 新增 46);2026-10-24 broadcast-run03 後 145 passing(131 + 新增 14);2026-12-20 bc1409 後 199 passing(193 + 新增 6);2026-12-21 bc1424 後 220 passing(199 + 新增 21);單檔:`npx mocha --no-parallel <檔> --timeout 180000`.
