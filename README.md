@@ -13,7 +13,7 @@ An operator for data control and broadcast between nodejs and browser.
 
 ## 何時用 / 不適用
 - 適用:
-  - 伺服端要把資料主動送給目前在線之全部前端(`broadcast`),通訊層沿用既有之通訊物件(例如 `w-converhp`),前端以輪詢取回(預設每2秒)
+  - 伺服端要把資料主動送給目前在線之全部前端(`broadcast`),通訊層沿用既有之通訊物件(例如 `w-converhp`),前端以輪詢取回(建構後立即輪詢一次,其後預設每2秒)
   - 伺服端要掌握前端之上線與離線(`clientEnter`、`clientLeave`、`clientChange`)
 - 不適用:
   - 須保證送達或保存訊息:每則廣播至多送達一次,前端逾10秒未輪詢成功即判為離線,尚未取回者丟棄
@@ -67,7 +67,7 @@ Notes: if the same `clientId` polls again within that ~1 ms between the detectio
 ## Observation callback (`opt.onTrace`)
 Both `new WServBroadcastServer(inst, { onTrace })` and `new WServBroadcastClient(inst, { onTrace })` accept an optional callback that is called synchronously, at the moment an internal event happens, with one frozen object `{ type, ... }` (all other fields are primitive values; there is never a field named `type` besides the event type). It exists so that tests and diagnostics can synchronize on **events instead of waiting for milliseconds**: the polling timer, the online detection and the 1 ms event dispatch are all driven by timers, and "wait N ms then assert" is unstable under load. The callback is called without a receiver; a throw or a rejected promise it returns is ignored and never affects the package; its return value is not used. When `onTrace` is missing or is not a function nothing is built or called (behavior, timing and cost are the same as before). After `clearBroadcast()` no more events are reported, except the dispatches that were already in progress when it was called and, on the server, the re-emitted `clientLeave` / `clientChange` events.
 
-Client events: `start` (`ms`: polling interval), `tick` (`n`, `skipped`: every timer fire; `skipped` when the previous poll is still in flight), `request` (`n`, `token`: the poll was sent), `result` (`n`, `ok`, `reason` of `'ok'` / `'invalid'` / `'error'`, `msgs` for `'ok'`), `emit` / `deliver` / `report` (see below), `stop` (`inflight`).
+Client events: `start` (`ms`: polling interval), `tick` (`n`, `skipped`: every poll timer fire, including the one right after construction; `skipped` when the previous poll is still in flight), `request` (`n`, `token`: the poll was sent), `result` (`n`, `ok`, `reason` of `'ok'` / `'invalid'` / `'error'`, `msgs` for `'ok'`), `emit` / `deliver` / `report` (see below), `stop` (`inflight`).
 
 Server events: `alive` (`evType` of the underlying online detection: `'enter'` / `'leave'` with `key` and `now`, `'tick'` with `size`, `'stop'`), `prune` (`queues`, `removed`: every 1 s queue pruning), `emit` / `deliver` / `report` (see below), `stop` (`final`: number of clients that get a re-emitted `clientLeave`).
 
@@ -332,6 +332,7 @@ cli.on('broadcast', async (data) => {
 ```
 
 ## Upgrade Notes
+* **Behavior change (client polling)**: the first `[sys:polling]` is now sent right after construction (in the next timer phase) instead of after the first `timePolling` interval (2 s by default); the following polls keep the same cadence, counted from construction. `openOnce` / `open` therefore arrive about one interval earlier, and so does `clientEnter` on the server. Attach your listeners synchronously after `new` (a listener attached later, for example after an `await`, may miss the first `openOnce`). With `getToken`, the token has to be readable at construction time, otherwise the first poll carries an empty token, which a `verifyPolling` that requires a valid token denies (one extra `error` on the client until the next poll). Calling `clearBroadcast` before the first poll sends nothing.
 * **Breaking change (diagnostic output)**: the package no longer prints the value of an error to the console. Before, `console.error('[w-serv-broadcast] <msg>', err)` printed the original `err` when there was no `error` listener, after a stop, and the `wsemi` event dispatcher printed `[wsemi w-serv-broadcast] listener of '<event>' threw:` with the original thrown value when a listener threw without an `error` listener or when the `error` listener itself threw. Now only a label and a safe summary are printed (see "Diagnostic output"); the label of a listener throw is `[w-serv-broadcast] listener of event[<event>] error` (also for the `error` listener). Use `opt.logDetail: true` or `opt.funLog` to get the detail (masked). Code that parsed these console lines must be updated; the `error` event, its `{ msg, err }` content, the order of events and the observation events are unchanged (new: `report` with `src: 'listener'`, `name: 'error'`, `via: 'console'` for an `error` listener that throws).
 * New optional `logDetail` / `funLog` options on both constructors (see "Diagnostic output"); a given value of the wrong type makes the constructor throw. Requires `wsemi` 1.9.33 or later.
 * New optional `onTrace` option on both constructors (see above). Not providing it keeps the previous behavior; there are no breaking changes.

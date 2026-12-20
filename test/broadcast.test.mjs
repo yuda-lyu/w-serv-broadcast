@@ -6,18 +6,22 @@ import WConverhpServer from 'w-converhp/src/WConverhpServer.mjs'
 import WConverhpClient from 'w-converhp/src/WConverhpClient.mjs'
 import WServBroadcastServer from '../src/WServBroadcastServer.mjs'
 import WServBroadcastClient from '../src/WServBroadcastClient.mjs'
+import { getFreePort } from './tools/helpers.mjs'
+import { waitServerReady } from './tools/serverReady.mjs'
 
 
 describe('broadcast', function() {
 
     let msAll = []
 
-    let runServer = () => {
+    //runServer, 回傳{ srv, errs }, errs供啟動失敗(埠被占用等, WConverhpServer只發error事件)之判定
+    let runServer = (port) => {
 
         let ms = []
+        let errs = []
 
         let opt = {
-            port: 8080,
+            port,
             apiName: 'api',
             pathStaticFiles: '.', //要存取專案資料夾下web.html, 故不能給dist
             verifyConn: () => {
@@ -64,21 +68,23 @@ describe('broadcast', function() {
         instWConverServer.on('clientChange', function(numClients) {
             // console.log(`Server[port:${opt.port}]: clientChange`, numClients)
         })
-        instWConverServer.on('error', function() {
+        instWConverServer.on('error', function(err) {
             // console.log(`Server[port:${opt.port}]: error`, err)
+            errs.push(String(err))
         })
         instWConverServer.on('handler', function(data) {
             // console.log(`Server[port:${opt.port}]: handler`, data)
         })
 
+        return { srv: instWConverServer, errs }
     }
 
-    let runClient = () => {
+    let runClient = (port) => {
 
         let ms = []
 
         let opt = {
-            url: 'http://localhost:8080',
+            url: `http://localhost:${port}`,
             apiName: 'api',
         }
 
@@ -112,10 +118,12 @@ describe('broadcast', function() {
 
     }
 
-    let run = () => {
+    let run = async () => {
+        let port = await getFreePort() //空埠, 不用固定埠(開發伺服器常用之8080等)
         let pm = w.genPm()
-        runServer()
-        runClient()
+        let { srv, errs } = runServer(port)
+        await waitServerReady(srv, `http://localhost:${port}`, () => errs.find((s) => s.includes('start server error'))) //前端建構後即輪詢, 須待伺服器可服務
+        runClient(port)
         setTimeout(() => {
             // console.log('msAll', JSON.stringify(msAll))
             // fs.writeFileSync('./test_broadcast.json', JSON.stringify(msAll), 'utf8')

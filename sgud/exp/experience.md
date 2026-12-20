@@ -2,7 +2,7 @@
 
 本檔為執行工作時特有之累積經驗,留給後續之嘗試、執行與判斷,由agent自行編列、擴充與維護.
 
-格式:每條寫[情境 → 事實(附證據) → 做法],日期一律絕對日期.E01~E03 由全自有套件之主控 agent 移入(2026-10-13),完整探測紀錄見主控之確認報告 `w-serv-broadcast調整確認-全盤.md`(隨任務資料夾存於 `C:\opensrcOper\dnow\` 或 `C:\opensrcOper\dhist\`).
+格式:每條寫[情境 → 事實(附證據) → 做法],日期一律絕對日期.E01~E03 由全自有套件之主控 agent 移入(2026-10-13),完整探測紀錄見主控之確認報告 `w-serv-broadcast調整確認-全盤.md`(隨主控之任務資料夾存放).
 
 ### E01 前端可自訂之 clientId 被當成一般物件的鍵(2026-10-13,1.1.7 現況)
 
@@ -48,8 +48,8 @@
 
 ### E09 以 bash 內嵌 node -e 寫文字時 Windows 路徑之反斜線被吃(2026-10-13)
 
-- 事實:在 bash 雙引號字串內以 `node --input-type=module -e "..."` 寫入含 `C:\\opensrc\\…\\test\\…` 之文字,寫出 `C:opensrc…	est…`(反斜線消失、`\t` 成 TAB);另一次因 `\2026…` 被當八進位跳脫而拋 SyntaxError.
-- 做法:含 Windows 路徑、反斜線或大段中文之文字修改,一律用 Write/Edit 工具或寫成 `./tmp/*.mjs` 腳本檔再執行;改完以 `LC_ALL=C.UTF-8 grep -cP "\t"` 與 `grep -c "C:opensrc"` 掃描.
+- 事實:在 bash 雙引號字串內以 `node --input-type=module -e "..."` 寫入含 `X:\\dir\\…\\test\\…` 之文字,寫出 `X:dir…	est…`(反斜線消失、`\t` 成 TAB);另一次因 `\2026…` 被當八進位跳脫而拋 SyntaxError.
+- 做法:含 Windows 路徑、反斜線或大段中文之文字修改,一律用 Write/Edit 工具或寫成 `./tmp/*.mjs` 腳本檔再執行;改完以 `LC_ALL=C.UTF-8 grep -cP "\t"` 掃 TAB,並掃是否有反斜線消失之磁碟機代號串(冒號後直接接字母).
 
 ### E10 mocha 之 async 測試開頭同步量計時器數會少 1(2026-10-13,run02)
 
@@ -81,6 +81,7 @@
 
 - 事實:擬議之 api 測試另立一檔、同用 8097,`mocha --parallel` 下與 `test/api-broadcast-polling.test.mjs` 同時起伺服器,2 案 `listen EADDRINUSE :::8097`(`tmp/run03-green-protoA.txt`);以單一 `.test.mjs` 匯入兩段(循序)後連跑 5 次全綠.
 - 做法:同一固定埠之真 HTTP 案一律放在同一個 `.test.mjs`;要另立檔就另配固定埠(8000 以上、非隨機、避開主控所禁之區段).
+- 2026-12-20 起本套件不用固定埠(見 E35):每案取新空埠,本條之「同檔共用埠」不再需要.
 
 ### E16 模擬缺少全域 API 之測試須於 finally 還原(2026-10-13,同上)
 
@@ -186,4 +187,19 @@
 
 - 事實:`getDiag` 之通用規則只認憑證樣式(網址帳密、`Bearer`、`password`/`token` 鍵之值);錯誤訊息內之裸 token 字串(`lookup failed for tok-Zq83mXk2`)只有 `secrets` 內之 `values` 才會遮.伺服端之 token 為輪詢輸入 `__sysToken__`、前端為 `getToken` 所得,皆為每請求/每輪不同,故用有界集合(上限 64,淘汰最舊)+函數形式之 `secrets`(每次輸出取當下清單);`remember` 在驗證/送出之前呼叫.
 - 驗證:變異 M5(伺服端不記住)、M6(前端不記住)皆被 `logDetail`/`funLog` 之 token 遮罩案抓到.
+
+### E35 夾具伺服器取空埠:`WConverhpServer` 之 port 不收 0、不回報實際埠(2026-12-20,bc1409)
+
+- 事實:`WConverhpServer` 之 `opt.port` 只收 1~65535,0 視為無效取預設 8080(`node_modules/w-converhp/src/WConverhpServer.mjs` 之 port 檢核),亦不回報實際監聽埠;固定埠 8080 會撞開發伺服器(使用端回報).子行程、停止後重啟與「無人監聽」之案例須事先知道埠號.
+- 做法:`test/tools/helpers.mjs` 之 `getFreePort`(`net` 之 `listen(0)` 取埠後關閉)交給伺服端與前端;每案於 `beforeEach` 取新埠,同一案內之伺服端、前端、子行程、重啟共用之.
+
+### E36 首輪立即輪詢使「靠首輪晚到排序」之測試與使用端邏輯顯形(2026-12-20,bc1409;規則 R15)
+
+- 事實:原首輪於一個 `timePolling` 後才發,下游有測試與行為隱含倚賴該延遲(例:前端建立先於伺服端、或期望值取決於首輪晚於伺服端之資料更新;公開輪詢且以首次放行綁定身分者,token 尚未就緒時首輪即綁成空身分).本套件自身之 `broadcast` 整合測試亦因首輪可能早於伺服端監聽,改為先以 `waitServerReady` 待伺服器可服務.
+- 做法:首輪時點之改動,下游盤點除「建立點是否在取得 token 之後」外,另查監聽掛載時點與順序相依(綁定、初始化).
+
+### E37 Node 對負值、NaN 之計時器延遲每行程只警告一次,驗「不印警告」須用全新子行程(2026-12-20,bc1409)
+
+- 事實:`setTimeout(fn, -1)` 在 Node 24 印 `TimeoutNegativeWarning` 且實際延遲 1ms,之後同一行程再給負值不再警告.同一 mocha worker 先前建構過之前端會耗掉它,於本行程掛 `process.on('warning')` 之案對變異 `0 → -1` 仍存活;改於全新子行程建構並完成首輪即擊殺.
+- 做法:斷言「不發出執行環境警告」之案一律以子行程跑(見 `test/unit-client-first-poll.test.mjs` 之 `runWarnChild`);0、1、undefined 之延遲 Node 一律正規化為 1ms,屬等價變異.
 

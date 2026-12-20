@@ -7,11 +7,11 @@ import WConverhpServer from 'w-converhp/src/WConverhpServer.mjs'
 import WConverhpClient from 'w-converhp/src/WConverhpClient.mjs'
 import WServBroadcastServer from '../src/WServBroadcastServer.mjs'
 import WServBroadcastClient from '../src/WServBroadcastClient.mjs'
-import { delay, waitFor, recordClient } from './tools/helpers.mjs'
+import { delay, waitFor, recordClient, getFreePort } from './tools/helpers.mjs'
 import { waitServerReady } from './tools/serverReady.mjs'
 
 
-//本檔以真WConverhpServer/WConverhpClient經HTTP(固定埠8097, 各案循序)驗證輪詢協定與停止, 對應之契約(兩端JSDoc):
+//本檔以真WConverhpServer/WConverhpClient經HTTP(每案以listen(0)取空埠, 各案循序)驗證輪詢協定與停止, 對應之契約(兩端JSDoc):
 //前端之輪詢回應須為陣列且元素皆為具字串mode之物件, 否則每輪以{ msg: '[sys:polling] error', err }通知且不視為已連線;
 //本套件只處理[sys:polling], 本套件之execute監聽須先於「對所有函數名皆回應」之監聽註冊;
 //前端clearBroadcast後不再派發本套件之事件(含停止時在途之輪詢結果), 並中止停止時在途之輪詢請求: 通訊物件支援opt.signal者,
@@ -19,8 +19,13 @@ import { waitServerReady } from './tools/serverReady.mjs'
 //中止只及於本套件之輪詢請求, 同一事件物件上之其他呼叫不受影響
 
 
-let port = 8097
-let url = `http://localhost:${port}`
+//port與url, 各案於beforeEach取新空埠; 同一案內之伺服端、前端、子行程與停止後重啟共用之
+let port = null
+let url = null
+let usePort = async () => {
+    port = await getFreePort()
+    url = `http://localhost:${port}`
+}
 let fpChild = path.join(path.dirname(fileURLToPath(import.meta.url)), 'tools', 'childClientStop.mjs')
 
 //catchAll, 模擬對所有函數名皆回應之應用端監聽(例如w-serv-webdata之資料通道對[sys:polling]回invalid token)
@@ -125,6 +130,8 @@ let isInvalidToken = (e) => {
 
 describe('api broadcast polling', function() {
 
+    beforeEach(usePort)
+
     it('伺服端只clearBroadcast而未停止通訊服務, 全回應者以非陣列回應時, 前端每輪發error而不靜默', async function() {
         let srv = await startServer({ order: 'broadcastFirst' })
         let cli = new WConverhpClient({ url, apiName: 'api' })
@@ -216,8 +223,10 @@ describe('api broadcast polling', function() {
 //以下各案之前端於子行程內執行(真WConverhpClient, retryMain預設3; 停止後不呼叫process.exit), 行程結束之時點須於子行程內量測
 describe('api client stop (w-converhp opt.signal)', function() {
 
+    beforeEach(usePort)
+
     it('退避中停止: 其後通訊物件之error、重試訊息與getToken皆0, 行程於停止後500ms內自然結束', async function() {
-        let r = await runChild('backoff') //埠8097無人監聽, 每次嘗試連不上
+        let r = await runChild('backoff') //該案之埠無人監聽, 每次嘗試連不上
         assert.ok(r.res !== null, `子行程未輸出結果: ${r.stderr}`)
         assert.strict.equal(r.exitCode, 0, r.stderr)
         assert.strict.equal(r.res.nCommAtClear, 1, '前置: 停止時應已有第1則通訊物件error(正於退避中)')

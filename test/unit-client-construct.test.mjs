@@ -71,7 +71,7 @@ describe('client construct', function() {
             let cli = WServBroadcastClient(genConnector(() => Promise.resolve([])), { timePolling, onTrace: tr.onTrace })
             cli.clearBroadcast()
             assert.deepStrictEqual(tr.of({ type: 'start' }).map((e) => e.ms), [2000], `timePolling=${timePolling}`) //契約: 0與無效值取預設2000
-            assert.strict.equal(cli.nExec, 0, `timePolling=${timePolling}`) //契約: 建構當下不輪詢(首輪於一個間隔後)
+            assert.strict.equal(cli.nExec, 0, `timePolling=${timePolling}`) //契約: 建構當下不輪詢(首輪於建構子回傳後之計時器階段, 見unit-client-first-poll)
         }
     })
 

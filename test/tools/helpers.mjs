@@ -1,3 +1,4 @@
+import net from 'net'
 import { mock } from 'node:test'
 import evem from 'wsemi/src/evem.mjs'
 
@@ -56,6 +57,18 @@ let captureConsole = async (fn, method = 'error') => {
 let hasCall = (calls, text) => {
     return calls.some((args) => args.some((a) => String(a).includes(text)))
 }
+
+
+//getFreePort, 取一個目前無人監聽之埠: 以listen(0)由作業系統指派, 讀出實際埠後關閉, 回傳埠號
+//why: 固定埠會與他行程(例如開發伺服器)衝突; WConverhpServer之port只收1至65535(0取預設8080)且不回報實際埠, 子行程亦須事先給埠, 故先取空埠再交給它
+let getFreePort = () => new Promise((resolve, reject) => {
+    let srv = net.createServer()
+    srv.once('error', reject)
+    srv.listen(0, () => {
+        let { port } = srv.address()
+        srv.close(() => resolve(port))
+    })
+})
 
 
 //genConnector, 模擬前端通訊物件(evem建立之事件物件加execute), execute依輪次呼叫fnRound(n, func, input, cbProgress), n自1起算
@@ -146,6 +159,7 @@ export {
     countTimeout,
     captureConsole,
     hasCall,
+    getFreePort,
     genConnector,
     recordClient,
     recordServer,

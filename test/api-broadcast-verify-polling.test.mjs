@@ -3,18 +3,23 @@ import WConverhpServer from 'w-converhp/src/WConverhpServer.mjs'
 import WConverhpClient from 'w-converhp/src/WConverhpClient.mjs'
 import WServBroadcastServer from '../src/WServBroadcastServer.mjs'
 import WServBroadcastClient from '../src/WServBroadcastClient.mjs'
-import { delay, waitFor, recordClient } from './tools/helpers.mjs'
+import { delay, waitFor, recordClient, getFreePort } from './tools/helpers.mjs'
 import { waitServerReady } from './tools/serverReady.mjs'
 
 
-//本檔以真WConverhpServer/WConverhpClient經HTTP(固定埠8098, 各案循序)驗證輪詢之身分驗證鉤子, 對應之契約(兩端JSDoc):
+//本檔以真WConverhpServer/WConverhpClient經HTTP(每案以listen(0)取空埠, 各案循序)驗證輪詢之身分驗證鉤子, 對應之契約(兩端JSDoc):
 //伺服端opt.verifyPolling於每次[sys:polling]之任何副作用之前呼叫, 傳入輸入(含clientId與前端getToken所放之固定鍵__sysToken__), 嚴格true才放行,
 //拒絕者以固定訊息[sys:polling] permission denied拒絕、不建立佇列與在線身分、不觸發clientEnter、發error事件; 放行後交使用端監聽之data已剝除token;
 //前端opt.getToken之回傳值放於輸入之固定鍵__sysToken__; 被拒絕之前端每輪以輪詢失敗通知({ msg: '[sys:polling] error', err })且不視為已連線
 
 
-let port = 8098
-let url = `http://localhost:${port}`
+//port與url, 各案於beforeEach取新空埠
+let port = null
+let url = null
+let usePort = async () => {
+    port = await getFreePort()
+    url = `http://localhost:${port}`
+}
 let KEY = '__sysToken__'
 let GOOD = 'good-token-777'
 let DENIED = '[sys:polling] permission denied'
@@ -75,6 +80,8 @@ let genClient = (clientId, opt = {}) => {
 
 
 describe('api broadcast verifyPolling', function() {
+
+    beforeEach(usePort)
 
     it('帶有效token者連上並收到廣播; 無token與錯誤token者每輪被拒、不連上、收不到廣播、伺服端不建立其任何狀態', async function() {
         let { srv, enters, errs, seenInputs } = await startServer()
