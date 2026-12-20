@@ -12,8 +12,8 @@
 - 規則:本套件之事件一律經 `Ge` 派發(脫勾 1ms、監聽器拋錯隔離、error 為 `{msg,err}`);停止後(含停止前已排定、停止時在途之輪詢結果)不再派發本套件之事件,於派發當下判斷;唯伺服端停止時之補發(clientLeave/clientChange)走 `eeEmit.final`;停止後之監聽器拋錯通報(含補發事件之監聽器)一律改為診斷輸出(原 console.error,2026-10-31 起經 wsemi `getDiag`,預設只輸出標籤與安全摘要,見 R14);本套件自發之 error 於派發當下無 error 監聽者時同.
 - 盤點:`grep -n "eeEmit(\|eeEmit.final(\|ev.emit(" src/*.mjs`
 - 站點:經 eeEmit——`Cl:137`(error,唯一出口,failPolling 內)、`:200` openOnce、`:205` open、`:213` broadcast;`Sv:125` clientEnter、`:132` clientLeave、`:134` clientChange、`:177` error(failPoll)、`:234` error(拒絕,R11)、`:253` error(放行後回覆再失敗之保底,R11);補發 `Sv:313`、`:314`(final);原生 emit 只在 `Ge:55`、`:74`(唯一擁有者).停止判斷:`Ge:51`、`:59`、`:84`;前端在途結果早退 `Cl:187`、`:222`(含中止所致之拒絕,R10)、`Cl:157`(getToken 期間停止,R11);伺服端驗證結算後之停止判斷 `Sv:228`、`:246`(R11).全部已套.(2026-10-23 broadcast-run01 後之行號.)
-- 範圍限制(刻意):通訊物件自身之事件不在本規則內(其他呼叫之 error 於停止後照常);本套件輪詢之請求、重試與其 error 由 R10 中止(通訊物件須支援 opt.signal,不支援者見 L1);呼叫當下那次派發之其餘監聽器仍會收到(含於通訊物件之 error 監聽器內停止者;與 DOM 相同,不包裝監聽器).(原載「通訊物件自身之事件與重試不在本規則內(裁決 Q8)」,2026-10-13 依 w-converhp 2.1.8 之 opt.signal 改寫.)
-- 生態約定與刻意不套(使用者裁示,2026-10-13 審計後;2026-11-22 自自動記憶提取):共用 w-converhp 事件物件上之 `'error'` 事件,生態內約定形狀為純物件 `{ msg, err }`——`msg` 為人可讀字串(沿用舊字串文字),`err` 為原錯誤或造成錯誤之值(無則 null),可帶額外脈絡欄位;不用 Error 實例(其 `String()` 與 `instanceof` 之優勢使用端皆未用,且會連帶改 w-sync-webdata).wsemi 監聽器拋錯通報之形狀 `{ fun, name, msg, args }` 其 `msg` 為所拋之 Error,故須轉為 `{ msg: 'listener of event[<name>] error', err }`(本套件於 `src/genEeEmit.mjs` 之 `reportListener`).起因:修前同一事件物件並存四種形狀(字串、`{msg,err}`、原值、wsemi 通報),使用端多只 `console.log(err)` 或轉送,故無正式程式因而壞.現況:只有 w-sync-webdata 與本套件採 `{ msg, err }`(2026-11-22 核對:w-converhp 之 `WConverhpClient.mjs`、`WConverhpServer.mjs` 仍發字串).**刻意不套**:推廣至 w-converhp、w-serv-webdata、w-serv-hapi,及把監聽器通報之轉換收進 wsemi 單一 helper——使用者裁示暫緩,日後由 agent 跨全部套件統一設計;未經要求不再提議,`genEeEmit` 維持現狀(本條與 R14 之診斷輸出為兩事).
+- 範圍限制(刻意):通訊物件自身之事件不在本規則內(其他呼叫之 error 於停止後照常);本套件輪詢之請求、重試與其 error 由 R10 中止(通訊物件須支援 opt.signal,不支援者見 L1);呼叫當下那次派發之其餘監聽器仍會收到(含於通訊物件之 error 監聽器內停止者;與 DOM 相同,不包裝監聽器).(原載「通訊物件自身之事件與重試不在本規則內(裁決 Q8)」,2026-10-13 依 w-conver-hapi 2.1.8 之 opt.signal 改寫.)
+- 生態約定與刻意不套(使用者裁示,2026-10-13 審計後;2026-11-22 自自動記憶提取):共用 w-conver-hapi 事件物件上之 `'error'` 事件,生態內約定形狀為純物件 `{ msg, err }`——`msg` 為人可讀字串(沿用舊字串文字),`err` 為原錯誤或造成錯誤之值(無則 null),可帶額外脈絡欄位;不用 Error 實例(其 `String()` 與 `instanceof` 之優勢使用端皆未用,且會連帶改 w-sync-webdata).wsemi 監聽器拋錯通報之形狀 `{ fun, name, msg, args }` 其 `msg` 為所拋之 Error,故須轉為 `{ msg: 'listener of event[<name>] error', err }`(本套件於 `src/genEeEmit.mjs` 之 `reportListener`).起因:修前同一事件物件並存四種形狀(字串、`{msg,err}`、原值、wsemi 通報),使用端多只 `console.log(err)` 或轉送,故無正式程式因而壞.現況:只有 w-sync-webdata 與本套件採 `{ msg, err }`(2026-11-22 核對:w-conver-hapi 之 `WConverhpClient.mjs`、`WConverhpServer.mjs` 仍發字串).**刻意不套**:推廣至 w-conver-hapi、w-serv-webdata、w-serv-hapi,及把監聽器通報之轉換收進 wsemi 單一 helper——使用者裁示暫緩,日後由 agent 跨全部套件統一設計;未經要求不再提議,`genEeEmit` 維持現狀(本條與 R14 之診斷輸出為兩事).
 - 測試:`test/unit-client-clear.test.mjs`、`test/unit-server-clear.test.mjs`(新增各案)、`test/unit-listener-error.test.mjs`(拋錯隔離、Q2)、`test/api-broadcast-polling.test.mjs`(在途停止).
 
 ### R02 協定邊界雙向驗證
@@ -97,7 +97,7 @@
 - 盤點:`grep -n "verifyPolling\|getToken\|pollingTokenKey" src/*.mjs`
 - 站點:伺服端——檢查 `Sv:86-94`;訊息常數 `:137-140`;`verify` `:145-157`(鉤子唯一呼叫點 `:147`);`poll`(全部副作用)`:161-170`;`failPoll` `:176-179`;onExecute 之快照 `:197-205`(含 `__sysToken__` 自有鍵之判斷 `:202`)、clientId 檢查 `:207-213`、未注入之分流與剝除 `:215-221`(去鍵 `:217`)、注入之驗證鏈 `:223-256`(停止判斷 `:228`、拒絕 `:232-237`、剝除 `:240`、放行 `:241`、放行後失敗之處置 `:244-255`);前端——檢查 `Cl:77-85`;`pollOnce` `:149-168`(getToken 呼叫 `:154`、停止判斷 `:157`、固定鍵 `:160`、非 Promise 檢查 `:163-165`);JSDoc:`Sv:17`、`:22`(opt.verifyPolling)、`:23`(error 內容)、`Cl:19`、`:25`(opt.getToken).全部已套.
 - 刻意不套:①(已於 broadcast-run02 改為套用,見規則 4:未注入時亦剝除;相容影響只限含該鍵之輸入,而該鍵只有設了 `getToken` 的新版前端才會送出,自有套件庫內唯一使用端 w-serv-webdata 目前未送該鍵,使用端盤點見 broadcast-run01 報告).②鉤子逾時——需求未要求,JSDoc 載明使用端自理(L9).③拒絕限流——error 事件數量等於被拒輪詢數(審計 4.8「限流不在本輪」),JSDoc 載明.④鉤子回傳身分物件——需求為 boolean,身分紀錄由使用端自行處理.⑤clientId 歸屬檢查——由鉤子負責(JSDoc 載明,輸入已含 clientId).
-- 測試:`test/unit-server-verify-polling.test.mjs`(31 案:放行 8〔sync/async/thenable、token 不出現、鉤子收複本、他監聽改動輸入、getter、循環參照、放行後不再讀原輸入、鉤子傳入內容〕、拒絕 9〔值矩陣 16 值×sync/async、拋錯與 reject、thenable/字串 reject、回覆拋錯、同 ID 交錯、已在線者被拒、大量被拒、無 error 監聽者、併發〕、呼叫時點與範圍 3、停止 3、在線期限〔真實時間約 12 秒〕1、建構與相容 7〔非函數拋錯;未提供鉤子且輸入不含 `__sysToken__`〔原物件交付、同步回應〕;未提供且含該鍵〔值 token/''/null/123 皆剝除、副本、原物件不動、補發 clientLeave 無該鍵〕;未提供且含該鍵+循環參照;未提供且含該鍵+clientId 不合;L12 釘選;重建〕)、`test/unit-client-get-token.test.mjs`(11 案)、`test/api-broadcast-verify-polling.test.mjs`(4 案,真 w-converhp,埠 8098;含「伺服端未提供鉤子而前端有 getToken」).變異驗證 22 點(21 點為真變異、全部被抓到,含「拿掉鉤子呼叫」S-M1、「鉤子移到副作用之後」S-M2;1 點為等價變異對照,存活如預期;於 41 條時跑,其後僅增 L12 釘選 1 條);修前(HEAD 之 src)跑同一批 41 條測試 35 條紅、6 條相容/設計釘選綠;腳本與結果見 broadcast-run01 報告之證據夾.broadcast-run02(未提供鉤子時一律剝除):對 run01 定稿之 src 跑 run02 之測試檔(35 條)3 條紅(未提供+含鍵、未提供+含鍵+循環參照、API 版本錯置)、32 條綠(含「不含鍵者原物件交付、同步回應」釘選);伺服端變異 15 點——新增 N-M1(未提供時不剝除)、N-M2(就地改動原物件)、N-M3(不含鍵亦取副本)、N-M4(以值之真偽判斷)、N-M5(淺拷貝)、N-M6(含鍵仍交原物件),及沿用 S-M1/2/3/4/5/8/11/13,14 點真變異全被抓到,S-M12 等價變異存活如預期;證據見 broadcast-run02 報告之證據夾.
+- 測試:`test/unit-server-verify-polling.test.mjs`(31 案:放行 8〔sync/async/thenable、token 不出現、鉤子收複本、他監聽改動輸入、getter、循環參照、放行後不再讀原輸入、鉤子傳入內容〕、拒絕 9〔值矩陣 16 值×sync/async、拋錯與 reject、thenable/字串 reject、回覆拋錯、同 ID 交錯、已在線者被拒、大量被拒、無 error 監聽者、併發〕、呼叫時點與範圍 3、停止 3、在線期限〔真實時間約 12 秒〕1、建構與相容 7〔非函數拋錯;未提供鉤子且輸入不含 `__sysToken__`〔原物件交付、同步回應〕;未提供且含該鍵〔值 token/''/null/123 皆剝除、副本、原物件不動、補發 clientLeave 無該鍵〕;未提供且含該鍵+循環參照;未提供且含該鍵+clientId 不合;L12 釘選;重建〕)、`test/unit-client-get-token.test.mjs`(11 案)、`test/api-broadcast-verify-polling.test.mjs`(4 案,真 w-conver-hapi,埠 8098;含「伺服端未提供鉤子而前端有 getToken」).變異驗證 22 點(21 點為真變異、全部被抓到,含「拿掉鉤子呼叫」S-M1、「鉤子移到副作用之後」S-M2;1 點為等價變異對照,存活如預期;於 41 條時跑,其後僅增 L12 釘選 1 條);修前(HEAD 之 src)跑同一批 41 條測試 35 條紅、6 條相容/設計釘選綠;腳本與結果見 broadcast-run01 報告之證據夾.broadcast-run02(未提供鉤子時一律剝除):對 run01 定稿之 src 跑 run02 之測試檔(35 條)3 條紅(未提供+含鍵、未提供+含鍵+循環參照、API 版本錯置)、32 條綠(含「不含鍵者原物件交付、同步回應」釘選);伺服端變異 15 點——新增 N-M1(未提供時不剝除)、N-M2(就地改動原物件)、N-M3(不含鍵亦取副本)、N-M4(以值之真偽判斷)、N-M5(淺拷貝)、N-M6(含鍵仍交原物件),及沿用 S-M1/2/3/4/5/8/11/13,14 點真變異全被抓到,S-M12 等價變異存活如預期;證據見 broadcast-run02 報告之證據夾.
 
 ### R12 離線時先清除該 clientId 之佇列,才發出 clientLeave/clientChange(2026-10-24 broadcast-run03)
 
@@ -117,7 +117,7 @@
   2. 派發之三種事件(`emit`、`deliver`、`report`)由 `src/genEeEmit.mjs` 單一擁有(兩端共用,傳入 `opt.trace`);兩端各自之事件在各自站點.**停止後不再通知**,例外:停止當下已在進行之那次派發之 `deliver`/`report`,與伺服端補發事件之 `emit`/`deliver`/`report`;停止閘門丟棄之事件不通知.
   3. 測試以「等第 N 個事件」為同步點(`test/tools/tracer.mjs` 之 `genTracer`:`wait(cond, n, from)`,防懸置上限用模組載入時保存之真實 `setTimeout`);不以固定等待後斷言肯定結果.否定斷言(未派發某事件)之觀察窗只在「排定在先之計時器必先於其後排定且到期較晚者觸發」成立時用短等待(如 `delay(5)`),連鎖計時器(在線偵測 1ms 後再派發 1ms)改假時鐘.
   4. 在線逾時(固定 10 秒)、修剪(1 秒)本身即規格者以 `node:test` 之 `mock.timers`(含 `Date`)驗證,**逐毫秒推進**(`test/tools/helpers.mjs` 之 `advance`):單次 `tick(n)` 時鐘先跳至終點,其間新排定之計時器不執行且 `Date.now()` 為終點值(2026-10-29 實測).
-  5. 真實伺服器(`WConverhpServer`)之就緒不用固定等待:`test/tools/serverReady.mjs` 之 `waitServerReady` 以 `WConverhpClient` 對其發探測請求(`waitFun` 輪詢,臨時掛一個只回應探測之 execute 監聽、就緒後移除)——WConverhpServer 未提供就緒事件或 Promise(屬 w-converhp,本套件不改).
+  5. 真實伺服器(`WConverhpServer`)之就緒不用固定等待:`test/tools/serverReady.mjs` 之 `waitServerReady` 以 `WConverhpClient` 對其發探測請求(`waitFun` 輪詢,臨時掛一個只回應探測之 execute 監聽、就緒後移除)——WConverhpServer 未提供就緒事件或 Promise(屬 w-conver-hapi,本套件不改).
   6. 每個加 `onTrace` 之函數補 P3/P4 案(五種回調:未傳、紀錄器、拋錯、回傳 rejection、非函數):`test/unit-trace-client.test.mjs`、`test/unit-trace-server.test.mjs`.
 - 事件列舉(型別/欄位):前端 `start(ms)`、`tick(n, skipped)`、`request(n, token)`、`result(n, ok, reason〔ok|invalid|error〕, msgs?)`、`stop(inflight)`;伺服端 `alive(evType〔enter|leave|tick|stop〕, key?, now?, size?)`、`prune(queues, removed)`、`stop(final)`;兩端共用 `emit(name, final)`、`deliver(name, final, ok)`、`report(src〔listener|error〕, msg, via〔event|console〕, name?)`.
 - 站點全集(盤點:`grep -n "setInterval\|setTimeout\|evEmitDelay" src/*.mjs`):前端輪詢計時器(`Cl` 之 `t = setInterval`)、前端首輪計時器(`Cl` 之 `tFirst = setTimeout`,`clearBroadcast` 以 `clearTimeout(tFirst)` 清除;R15)、伺服端修剪計時器(`Sv` 之 `t = setInterval`)、`genEeEmit` 之 `evEmitDelay`(兩處:排定與補發)、`alive`(wsemi 之 36 組之一,轉交其 `onTrace`).全部已套.
@@ -146,7 +146,7 @@
 | S6 | `WServBroadcastServer.mjs:86` | 建構提示(固定字串,無外來值) | **不屬實**(無值外洩);仍改經 `diag`(預設輸出不變,使 `funLog` 取得全部診斷輸出) |
 | S7 | 前端 `src` | 無 `console.*` | 不適用 |
 | S8 | README、JSDoc 範例、`scl.mjs`、`srv.mjs`、`web.html`、`test/**` 之 `console.log` | 使用端範例碼/測試輔助,非套件輸出 | 不改;README 加註 error 事件內容不遮罩 |
-| S9 | 套件外:通訊物件(w-converhp)自身之輸出 | 本套件不控 | 範圍外 |
+| S9 | 套件外:通訊物件(w-conver-hapi)自身之輸出 | 本套件不控 | 範圍外 |
 | S10 | 依賴 wsemi `alive.mjs:218` `console.log('trigger need key')` | 固定字串,無值;只在 key 非有效字串時,本套件於 `ea.trigger` 之前已拒絕非字串/空 clientId(R02) | 不屬實(無值且不可達) |
 
 - 不涵蓋(待裁示,見報告):①`error` **事件**之 `err`(使用端監聽者取得之內容)是否依 D3 經 `diag.err` 遮罩——本輪不改(會改變 `err` 身分,既有契約與測試釘選原值);②wsemi `evEmit` 提供診斷輸出注入點(`funReport`/`diag`)後,本套件之攔截可移除(`genEeEmit.mjs:funEmitOf`),本輪不動 wsemi,列入報告待裁示,由主控決定是否對 wsemi 提建議.
@@ -166,14 +166,14 @@
 
 ## 2. 已知限制(刻意不修或範圍外)
 
-- L1 停止時有輪詢在途而通訊物件不支援 opt.signal(WConverhpClient ≤ 2.1.7、或包裝 execute 而只轉交 3 個參數者):該請求照常完成或重試並發其自身 error,行程待其結束;本套件只丟棄其結果(R01;已載 JSDoc).生產堆疊之通訊物件由 w-serv-hapi 建立,其升至 w-converhp ≥ 2.1.8 後 R10 才在生產堆疊生效.(原載「通訊物件仍重試並發其自身 error,本套件無法中止(execute 無中止介面;裁決 Q8)」,2026-10-13 依 w-converhp 2.1.8 改寫,見 R10.)
+- L1 停止時有輪詢在途而通訊物件不支援 opt.signal(WConverhpClient ≤ 2.1.7、或包裝 execute 而只轉交 3 個參數者):該請求照常完成或重試並發其自身 error,行程待其結束;本套件只丟棄其結果(R01;已載 JSDoc).生產堆疊之通訊物件由 w-serv-hapi 建立,其升至 w-conver-hapi ≥ 2.1.8 後 R10 才在生產堆疊生效.(原載「通訊物件仍重試並發其自身 error,本套件無法中止(execute 無中止介面;裁決 Q8)」,2026-10-13 依 w-conver-hapi 2.1.8 改寫,見 R10.)
 - L2 監聽器內停止時,同一次派發之其餘監聽器仍收到(與 DOM 相同,不包裝監聽器;已載 JSDoc).
 - L3 傳遞為至多一次:兩次成功輪詢間隔 ≥ 10 秒即被逐出並丟佇列;回覆失敗(含不可序列化之 data)即同批遺失(裁決 Q9、Q10 只做 F-1,已載 JSDoc).
 - L4 async 監聽器之 reject 不被攔截(JSDoc 已載).
 - L5 輪詢請求懸置時依通訊物件逾時(WConverhpClient 預設每次 5 分鐘、重試 3 次)才失敗.
 - L6 契約外輸入:無 catch 之 thenable(同輪先 error 後 open);Node 原生 EventEmitter 於有 error 監聽者時行為同 eventemitter3,無監聽者時經 R01 之 console.error 不再拋 ERR_UNHANDLED_ERROR;通訊物件之 abort 監聽拋錯(Node 行程以 uncaughtException 結束)或每次呼叫所掛之監聽不移除(長壽 signal 上逐輪累積)——R10 之要求,只寫文件;建構途中經通訊物件之 setter 同步呼叫 clearBroadcast(計時器照建且回呼無 `cleared` 守門,家族內不可達).
-- L7 停止時伺服端正於驗證(verifyConn)或接收本體中:前端中止使連線關閉,伺服端之通訊物件(WConverhpServer)記一則其自身之 error「receive payload error: closed before receive」(與使用者關閉分頁同;w-converhp 之既定設計,其測試 `node_modules/w-converhp/test/api-abortDuringAdmit.test.mjs:104`);非本套件之事件,JSDoc 不載(裁決 Q4).
-- L8 伺服端停止後對端之輪詢:同一事件物件上無其他 execute 監聽者,由通訊服務立即拒絕(no listener);另有不回應 `[sys:polling]` 之監聽者,懸置至前端每次嘗試之逾時(w-converhp 刻意不代為終結,`node_modules/w-converhp/src/WConverhpServer.mjs:608-625`).只文件化於 `Sv:23`(裁決 Q6;不重提 K8).
+- L7 停止時伺服端正於驗證(verifyConn)或接收本體中:前端中止使連線關閉,伺服端之通訊物件(WConverhpServer)記一則其自身之 error「receive payload error: closed before receive」(與使用者關閉分頁同;w-conver-hapi 之既定設計,其測試 `node_modules/w-conver-hapi/test/api-abortDuringAdmit.test.mjs:104`);非本套件之事件,JSDoc 不載(裁決 Q4).
+- L8 伺服端停止後對端之輪詢:同一事件物件上無其他 execute 監聽者,由通訊服務立即拒絕(no listener);另有不回應 `[sys:polling]` 之監聽者,懸置至前端每次嘗試之逾時(w-conver-hapi 刻意不代為終結,`node_modules/w-conver-hapi/src/WConverhpServer.mjs:608-625`).只文件化於 `Sv:23`(裁決 Q6;不重提 K8).
 - L9 鉤子(opt.verifyPolling)不內建逾時:鉤子永不結算時,該次輪詢之 pm 與閉包懸置至前端逾時(伺服端無釋放點);鉤子在途時伺服端停止,該請求照鉤子結算後靜默、不回應(同停止後才到之輪詢,L8),懸置至前端逾時或前端自身中止.逾時須由鉤子自行處理(R11,JSDoc 已載).
 - L10 拒絕不限流:每次被拒絕發一則 error 事件,匿名者可使 error 事件數量等於其輪詢數(量級同通訊層 verifyConn 拒絕之路徑);限流不在本套件(審計 webdata-inv01 4.8).
 - L13 鉤子(opt.verifyPolling)結算慢於在線逾時(10 秒)時,其放行結果於結算時才生效、取用當時之佇列:A 之輪詢驗證在途期間 A 離線、`clientLeave` 解除綁定、B 重用同一 clientId 並累積佇列,舊驗證其後 resolve(true) 則 A 之該次輪詢取走 B 之佇列(外審 sol#2;屬 L9 不內建逾時之既有後果,需鉤子慢逾 10 秒且恰有重新綁定,R12 不處理).JSDoc 與 README 已載;要根除須讓每次驗證綁定在線代次(日後另案,需主控裁示,涉及鉤子行為故本輪不動).
@@ -182,9 +182,9 @@
 
 ## 3. 待辦(日後另案)
 
-- T1 前端「連線→未連線」之反向事件(裁決 Q3:本輪不做,JSDoc 已寫明現行語意「每輪失敗發 `{ msg: '[sys:polling] error', err }`、恢復時再發 open、不另提供斷線事件」).新增時須決定:事件名、停止時是否比照伺服端補發、與 w-converhp 自身 error 之區分.
+- T1 前端「連線→未連線」之反向事件(裁決 Q3:本輪不做,JSDoc 已寫明現行語意「每輪失敗發 `{ msg: '[sys:polling] error', err }`、恢復時再發 open、不另提供斷線事件」).新增時須決定:事件名、停止時是否比照伺服端補發、與 w-conver-hapi 自身 error 之區分.
 - T2 既有測試檔內之 delay、poll 等與 `test/tools/helpers.mjs` 重複,可收斂.
-- T3(已完成,2026-10-13 主控任務 20261013214634 之 run02)停止時中止在途之輪詢請求(採用 w-converhp 2.1.8 之 `opt.signal`;w-converhp 之 `建議w-serv-broadcast調整.md`):見 R10、R01 範圍限制、R04、L1、L6、L7、L8.審計回應(`run01-審計回應.md`)與裁決(`run01-複審.md`)存於主控任務 20261013214634 之任務資料夾、全盤 `tmp/run03-中止在途輪詢-全盤.md`.
+- T3(已完成,2026-10-13 主控任務 20261013214634 之 run02)停止時中止在途之輪詢請求(採用 w-conver-hapi 2.1.8 之 `opt.signal`;w-conver-hapi 之 `建議w-serv-broadcast調整.md`):見 R10、R01 範圍限制、R04、L1、L6、L7、L8.審計回應(`run01-審計回應.md`)與裁決(`run01-複審.md`)存於主控任務 20261013214634 之任務資料夾、全盤 `tmp/run03-中止在途輪詢-全盤.md`.
 
 - T4 `test/unit-server-leave-queue.test.mjs`(R12,真實時間約 13 秒、`while` 迴圈上限 16 秒、探測依賴 1 秒修剪計時器相位)可改假時鐘 `advance`+`onTrace`(`prune`/`alive` 事件)而不等真實時間;盤點判 A(`time-as-data`、否定窗),主控裁示 tm-broadcast 範圍不含,日後另案.另各檔輪詢上限型 `waitFor`(`unit-client-*`、`unit-server-verify-polling` 等,多為條件式等待)可逐步改等 `onTrace` 事件.
 
@@ -202,7 +202,7 @@
 
 | 測試檔 | 層 | 規則 | 案數 |
 |---|---|---|---|
-| `test/broadcast.test.mjs` | api(真 w-converhp,`listen(0)` 取空埠;檔名未帶層級前綴) | R01、R02 之正常路徑 | 1 |
+| `test/broadcast.test.mjs` | api(真 w-conver-hapi,`listen(0)` 取空埠;檔名未帶層級前綴) | R01、R02 之正常路徑 | 1 |
 | `test/unit-client-first-poll.test.mjs` | unit(含假時鐘) | R15(首輪立即、時點、不重入、首輪前停止、無計時器警告)、R07 | 6 |
 | `test/unit-client-construct.test.mjs` | unit | R04、R05、R01(進度回呼) | 9 |
 | `test/unit-client-abort.test.mjs` | unit | R10(U-1~U-3) | 3 |
@@ -213,10 +213,10 @@
 | `test/unit-server-polling-input.test.mjs` | unit | R02、R03、R09 | 5 |
 | `test/unit-server-clear.test.mjs` | unit | R01、R07 | 16 |
 | `test/unit-listener-error.test.mjs` | unit | R01(拋錯隔離、error 形狀、Q2) | 17 |
-| `test/api-broadcast-polling.test.mjs` | api(真 w-converhp,每案 `listen(0)` 取空埠,各案循序) | R01、R02、R09(describe「api broadcast polling」4 案);R10、L1(describe「api client stop」A-1~A-8,前端於子行程) | 12 |
+| `test/api-broadcast-polling.test.mjs` | api(真 w-conver-hapi,每案 `listen(0)` 取空埠,各案循序) | R01、R02、R09(describe「api broadcast polling」4 案);R10、L1(describe「api client stop」A-1~A-8,前端於子行程) | 12 |
 | `test/unit-server-verify-polling.test.mjs` | unit(含 1 案真實時間約 12 秒) | R11(伺服端 verifyPolling 與一律剝除 token)、R04(建構)、R07(停止) | 31 |
 | `test/unit-client-get-token.test.mjs` | unit | R11(前端 getToken)、R04、R06、R10(signal) | 11 |
-| `test/api-broadcast-verify-polling.test.mjs` | api(真 w-converhp,每案 `listen(0)` 取空埠,各案循序) | R11 端到端(含伺服端未提供鉤子而前端有 getToken) | 4 |
+| `test/api-broadcast-verify-polling.test.mjs` | api(真 w-conver-hapi,每案 `listen(0)` 取空埠,各案循序) | R11 端到端(含伺服端未提供鉤子而前端有 getToken) | 4 |
 | `test/unit-server-leave-queue.test.mjs` | unit(含真實時間約 13 秒) | R12(離線時先清佇列再發 clientLeave)、R07(停止補發)、R11(注入組:驗證在途跨離線) | 14 |
 | `test/unit-trace-client.test.mjs` | unit | R13(前端 `opt.onTrace`:事件內容與順序、凍結/無接收者/原始值、P3/P4 五種回調) | 12 |
 | `test/unit-trace-server.test.mjs` | unit(含假時鐘) | R13(伺服端 `opt.onTrace`:alive 轉交、prune、補發與 stop、凍結/無接收者/原始值、P3/P4 五種回調) | 9 |

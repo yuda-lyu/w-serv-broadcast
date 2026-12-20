@@ -123,7 +123,7 @@ let recordServer = (srv) => {
 }
 
 
-//pollRaw, 模擬一次前端輪詢(與w-converhp派發execute之參數形狀相同), 回傳promise: { resolve: v }、{ reject: v }或逾msWait未結算之{ unsettled: true }
+//pollRaw, 模擬一次前端輪詢(與w-conver-hapi派發execute之參數形狀相同), 回傳promise: { resolve: v }、{ reject: v }或逾msWait未結算之{ unsettled: true }
 let pollRaw = (srv, input, msWait = 30, func = '[sys:polling]') => {
     return new Promise((resolve) => {
         let done = false

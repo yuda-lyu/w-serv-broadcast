@@ -3,8 +3,8 @@ import net from 'net'
 import path from 'path'
 import { spawn } from 'child_process'
 import { fileURLToPath } from 'url'
-import WConverhpServer from 'w-converhp/src/WConverhpServer.mjs'
-import WConverhpClient from 'w-converhp/src/WConverhpClient.mjs'
+import WConverhpServer from 'w-conver-hapi/src/WConverhpServer.mjs'
+import WConverhpClient from 'w-conver-hapi/src/WConverhpClient.mjs'
 import WServBroadcastServer from '../src/WServBroadcastServer.mjs'
 import WServBroadcastClient from '../src/WServBroadcastClient.mjs'
 import { delay, waitFor, recordClient, getFreePort } from './tools/helpers.mjs'
@@ -221,7 +221,7 @@ describe('api broadcast polling', function() {
 
 
 //以下各案之前端於子行程內執行(真WConverhpClient, retryMain預設3; 停止後不呼叫process.exit), 行程結束之時點須於子行程內量測
-describe('api client stop (w-converhp opt.signal)', function() {
+describe('api client stop (w-conver-hapi opt.signal)', function() {
 
     beforeEach(usePort)
 

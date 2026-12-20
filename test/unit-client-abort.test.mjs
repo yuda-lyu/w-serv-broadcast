@@ -10,10 +10,10 @@ import { delay, waitFor, captureConsole, genConnector, recordClient } from './to
 //J6 中止只及於本實體之輪詢請求: 停止後於同一通訊物件重建之新實體不受影響
 
 
-//isAbortSignal, 以鴨子型別判定(同w-converhp之判定)
+//isAbortSignal, 以鴨子型別判定(同w-conver-hapi之判定)
 let isAbortSignal = (v) => v !== null && typeof v === 'object' && typeof v.aborted === 'boolean' && typeof v.addEventListener === 'function' && typeof v.removeEventListener === 'function'
 
-//genAbortable, 模擬支援opt.signal之通訊物件: 輪詢懸置, 中止時以signal.reason拒絕(同w-converhp之契約); 記錄每次之signal與結局
+//genAbortable, 模擬支援opt.signal之通訊物件: 輪詢懸置, 中止時以signal.reason拒絕(同w-conver-hapi之契約); 記錄每次之signal與結局
 let genAbortable = () => {
     let calls = []
     let ev = genConnector((n, func, input, cbProgress, opt) => {

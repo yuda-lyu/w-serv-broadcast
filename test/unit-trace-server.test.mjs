@@ -12,7 +12,7 @@ import { genTracer } from './tools/tracer.mjs'
 //type: alive、prune、emit、deliver、report、stop(內容見JSDoc); 在線逾時固定10秒、修剪每1秒, 皆為規格者以假時鐘推進
 
 
-//poll, 模擬一次前端輪詢: 與w-converhp派發execute之參數形狀相同(func, input, pm)
+//poll, 模擬一次前端輪詢: 與w-conver-hapi派發execute之參數形狀相同(func, input, pm)
 let poll = (srv, clientId, pm) => {
     if (!pm) {
         pm = { resolve: () => {}, reject: () => {} }

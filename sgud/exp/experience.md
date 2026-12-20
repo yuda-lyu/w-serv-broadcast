@@ -17,7 +17,7 @@
 
 ### E03 同一 execute 通道上之註冊順序(2026-10-13)
 
-- 事實:同一事件物件上之各 execute 監聽共用同一個 pm,先 settle 者勝(w-converhp `src/WConverhpServer.mjs:1031-1071`).對所有函數名都 resolve 之監聽若先於本套件註冊,或本套件 clearBroadcast 後只剩這類監聽(例如 w-serv-webdata 之資料通道回 `{ state: 'error', msg: 'invalid token' }`),1.1.7 之前端照發 openOnce、open,收不到推播也不發 error(實測).反之,典型之應用端監聽對未知函數 reject(如 w-converhp 之 execute 範例 `src/WConverhpServer.mjs:717-720`),先於本套件註冊時輪詢會被拒絕,前端看得到 error.
+- 事實:同一事件物件上之各 execute 監聽共用同一個 pm,先 settle 者勝(w-conver-hapi `src/WConverhpServer.mjs:1031-1071`).對所有函數名都 resolve 之監聽若先於本套件註冊,或本套件 clearBroadcast 後只剩這類監聽(例如 w-serv-webdata 之資料通道回 `{ state: 'error', msg: 'invalid token' }`),1.1.7 之前端照發 openOnce、open,收不到推播也不發 error(實測).反之,典型之應用端監聽對未知函數 reject(如 w-conver-hapi 之 execute 範例 `src/WConverhpServer.mjs:717-720`),先於本套件註冊時輪詢會被拒絕,前端看得到 error.
 - 做法:診斷「前端連上卻收不到推播」時,先查同一事件物件上各 execute 監聽之註冊順序,以及各自對 `[sys:polling]` 之回應.
 
 ### E04 lodash get 之路徑語意使伺服端自己回非陣列(2026-10-13,1.1.7 現況,run01 審計)
@@ -28,7 +28,7 @@
 
 ### E05 只有本套件掛 execute 時,其他函數名之請求懸置(2026-10-13,run01 審計)
 
-- 事實:w-converhp 只在 execute 監聽數為 0 時立即拒絕(`node_modules/w-converhp/src/WConverhpServer.mjs:635-654`);本套件之監聽只處理 `[sys:polling]`,其餘不 settle,於是 README 範例架構(WConverhpServer+本套件,無應用端監聽)下呼叫其他函數名會懸置至前端逾時(實測 `tmp/run01-probe-misc.mjs hang`:不掛本套件 32ms 拒絕;掛本套件 3015ms 逾時).w-converhp 帳本把「接了卻不回話」定為監聽者之責(`:623-625`).
+- 事實:w-conver-hapi 只在 execute 監聽數為 0 時立即拒絕(`node_modules/w-conver-hapi/src/WConverhpServer.mjs:635-654`);本套件之監聽只處理 `[sys:polling]`,其餘不 settle,於是 README 範例架構(WConverhpServer+本套件,無應用端監聽)下呼叫其他函數名會懸置至前端逾時(實測 `tmp/run01-probe-misc.mjs hang`:不掛本套件 32ms 拒絕;掛本套件 3015ms 逾時).w-conver-hapi 帳本把「接了卻不回話」定為監聽者之責(`:623-625`).
 - 做法:在共用通道上註冊「只處理部分訊息」之監聽時,要檢查自己是否遮蔽了下層之 fail-fast;判斷「是否唯一監聽」用派發當下之 listenerCount,並以 isfun 守護,不新增建構期失敗型.
 
 ### E06 全盤矩陣之標籤計數:非 UTF-8 locale 下 `[^】]` 會漏字(2026-10-13)
@@ -69,7 +69,7 @@
 ### E13 「停止後行程可立即結束」要在子行程內量,並扣除受測者以外之資源(2026-10-13,主控任務 20261013214634 run01 審計)
 
 - 情境:驗證前端 clearBroadcast 後 Node 行程能否自然結束.
-- 事實:在 mocha 行程內量不到(mocha 與其他測試之資源撐住事件迴圈);改以子行程不呼叫 `process.exit`、於 exit 事件記時(同 w-converhp `test/api-clientAbort.test.mjs:909-975`).token 情境量到 585–620ms,全為探測腳本 getToken 自身之 800ms 計時器;scope 情境之約 500ms 為應用端自身之請求——兩者皆非受測對象所持(`tmp/run03-probe-table.md`).
+- 事實:在 mocha 行程內量不到(mocha 與其他測試之資源撐住事件迴圈);改以子行程不呼叫 `process.exit`、於 exit 事件記時(同 w-conver-hapi `test/api-clientAbort.test.mjs:909-975`).token 情境量到 585–620ms,全為探測腳本 getToken 自身之 800ms 計時器;scope 情境之約 500ms 為應用端自身之請求——兩者皆非受測對象所持(`tmp/run03-probe-table.md`).
 - 做法:子行程量「停止至 exit」;判讀前先列出子行程內所有自建之計時器與請求並扣除;500ms 之斷言門檻只用於子行程內除受測對象外無其他在途工作之情境.
 
 ### E14 停止後之殘餘請求要從伺服端看(2026-10-13,同上)
@@ -90,7 +90,7 @@
 
 ### E17 執行環境之支援版本要以相容資料實查,並以整個堆疊交叉(2026-10-13,同上)
 
-- 事實:原以為 Node 14 皆無全域 AbortController;MDN browser-compat-data 8.1.5 載 Node 14.17.0 起即有.瀏覽器側以「能否載入通訊物件之 dist」交叉(w-converhp 之 client dist 含 async generator,Chrome 63 起),缺 AbortController 者只剩 Chrome 63–65.
+- 事實:原以為 Node 14 皆無全域 AbortController;MDN browser-compat-data 8.1.5 載 Node 14.17.0 起即有.瀏覽器側以「能否載入通訊物件之 dist」交叉(w-conver-hapi 之 client dist 含 async generator,Chrome 63 起),缺 AbortController 者只剩 Chrome 63–65.
 - 做法:引用支援版本前,自 MDN browser-compat-data(unpkg `@mdn/browser-compat-data/data.json`)取值並註明其版本;判斷受影響之環境時,以堆疊中最高之語法/API 下限交叉,不只看單一 API.
 
 ### E18 「機率性」之探測結果先查相位(2026-10-13,主控任務 20261013214634 run02)
@@ -190,7 +190,7 @@
 
 ### E35 夾具伺服器取空埠:`WConverhpServer` 之 port 不收 0、不回報實際埠(2026-12-20,bc1409)
 
-- 事實:`WConverhpServer` 之 `opt.port` 只收 1~65535,0 視為無效取預設 8080(`node_modules/w-converhp/src/WConverhpServer.mjs` 之 port 檢核),亦不回報實際監聽埠;固定埠 8080 會撞開發伺服器(使用端回報).子行程、停止後重啟與「無人監聽」之案例須事先知道埠號.
+- 事實:`WConverhpServer` 之 `opt.port` 只收 1~65535,0 視為無效取預設 8080(`node_modules/w-conver-hapi/src/WConverhpServer.mjs` 之 port 檢核),亦不回報實際監聽埠;固定埠 8080 會撞開發伺服器(使用端回報).子行程、停止後重啟與「無人監聽」之案例須事先知道埠號.
 - 做法:`test/tools/helpers.mjs` 之 `getFreePort`(`net` 之 `listen(0)` 取埠後關閉)交給伺服端與前端;每案於 `beforeEach` 取新埠,同一案內之伺服端、前端、子行程、重啟共用之.
 
 ### E36 首輪立即輪詢使「靠首輪晚到排序」之測試與使用端邏輯顯形(2026-12-20,bc1409;規則 R15)

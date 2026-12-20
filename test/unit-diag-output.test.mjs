@@ -19,7 +19,7 @@ import { genTracer } from './tools/tracer.mjs'
 //SECRET, 模擬token或使用者識別(出現在錯誤值內)
 const SECRET = 'tok-Zq83mXk2'
 
-//genPm, 模擬w-converhp傳入execute監聽器之回覆通道
+//genPm, 模擬w-conver-hapi傳入execute監聽器之回覆通道
 let genPm = (opt = {}) => {
     return {
         resolve: opt.resolve || (() => {}),
@@ -27,7 +27,7 @@ let genPm = (opt = {}) => {
     }
 }
 
-//poll, 模擬一次前端輪詢: 與w-converhp派發execute之參數形狀相同(func, input, pm)
+//poll, 模擬一次前端輪詢: 與w-conver-hapi派發execute之參數形狀相同(func, input, pm)
 let poll = (srv, input, pm = genPm()) => {
     srv.emit('execute', '[sys:polling]', input, pm)
 }

@@ -13,12 +13,12 @@ An operator for data control and broadcast between nodejs and browser.
 
 ## 何時用 / 不適用
 - 適用:
-  - 伺服端要把資料主動送給目前在線之全部前端(`broadcast`),通訊層沿用既有之通訊物件(例如 `w-converhp`),前端以輪詢取回(建構後立即輪詢一次,其後預設每2秒)
+  - 伺服端要把資料主動送給目前在線之全部前端(`broadcast`),通訊層沿用既有之通訊物件(例如 `w-conver-hapi`),前端以輪詢取回(建構後立即輪詢一次,其後預設每2秒)
   - 伺服端要掌握前端之上線與離線(`clientEnter`、`clientLeave`、`clientChange`)
 - 不適用:
   - 須保證送達或保存訊息:每則廣播至多送達一次,前端逾10秒未輪詢成功即判為離線,尚未取回者丟棄
-  - 由前端呼叫伺服端函數、上傳或下載檔案:用 `w-converhp`
-  - 需要長連線之即時推播:用 `w-converws` 或 `w-conversi`
+  - 由前端呼叫伺服端函數、上傳或下載檔案:用 `w-conver-hapi`
+  - 需要長連線之即時推播:用 `w-conver-ws` 或 `w-conver-socketio`
   - 資料表有變更時把表資料同步給前端:用 `w-serv-webdata`(只需資料表之更新同步、傳輸與取資料自行接線者用 `w-sync-webdata`)
   - 由套件代為驗證身分:本套件只呼叫使用端注入之 `verifyPolling`,未注入時任何通過通訊層者皆收得到廣播
 
@@ -38,7 +38,7 @@ An operator for data control and broadcast between nodejs and browser.
 * `w-serv-broadcast-client`: for nodejs and browser client
 
 ## Identity verification (polling)
-`w-serv-broadcast` does **not** verify identity (token). The server only calls the verification hook injected by the user; when no hook is injected, anyone who passes the transport layer (e.g. `verifyConn` of `w-converhp`) can poll, i.e. receive all later broadcasts (including whatever the deployer passes to `broadcast()`), and create an online identity and a message queue per `clientId`. The default is therefore "allow".
+`w-serv-broadcast` does **not** verify identity (token). The server only calls the verification hook injected by the user; when no hook is injected, anyone who passes the transport layer (e.g. `verifyConn` of `w-conver-hapi`) can poll, i.e. receive all later broadcasts (including whatever the deployer passes to `broadcast()`), and create an online identity and a message queue per `clientId`. The default is therefore "allow".
 
 * Server `new WServBroadcastServer(instWConverServer, { verifyPolling })`: `verifyPolling(input)` (sync or async) is called on every `[sys:polling]` **before any side effect** (queue, online identity, message retrieval, `clientEnter`). It receives a copy of the polling input (`clientId`, the token under the fixed key `__sysToken__`, and any user fields). Only a strict `true` (or a promise / thenable resolving to `true`) lets the poll through; any other value, a throw or a reject is a denial: the poll is rejected with the fixed message `[sys:polling] permission denied`, no state is created, and an `error` event `{ msg, err }` is emitted for auditing (`msg` is `[sys:polling] permission denied`, or `[sys:polling] verifyPolling error` when the hook itself threw/rejected). After a poll is allowed, `__sysToken__` is stripped before `clientEnter` / `clientLeave` receive the input (and the same stripping applies when no hook is provided, see Upgrade Notes).
 * Client `new WServBroadcastClient(instWConverClient, { getToken })`: `getToken()` (sync or async) is called before every poll and its string result is sent under `__sysToken__` (a non-string becomes `''`); when it throws or rejects, that round is reported as `{ msg: '[sys:polling] error', err }` and nothing is sent. Without `getToken` the polling input is exactly `{ clientId }`.
@@ -107,7 +107,7 @@ npm i w-serv-broadcast
 #### Example for w-serv-broadcast-server:
 > **Link:** [[dev source code](https://github.com/yuda-lyu/w-serv-broadcast/blob/master/srv.mjs)]
 ```alias
-import WConverhpServer from 'w-converhp/src/WConverhpServer.mjs'
+import WConverhpServer from 'w-conver-hapi/src/WConverhpServer.mjs'
 import WServBroadcastServer from './src/WServBroadcastServer.mjs'
 
 let ms = []
@@ -187,7 +187,7 @@ instWConverServer.on('handler', function(data) {
 #### Example for w-serv-broadcast-client in node.js:
 > **Link:** [[dev source code](https://github.com/yuda-lyu/w-serv-broadcast/blob/master/scl.mjs)]
 ```alias
-import WConverhpClient from 'w-converhp/src/WConverhpClient.mjs'
+import WConverhpClient from 'w-conver-hapi/src/WConverhpClient.mjs'
 import WServBroadcastClient from './src/WServBroadcastClient.mjs'
 
 let ms = []
@@ -252,7 +252,7 @@ Add script for w-serv-broadcast-client.
 #### Example for w-serv-broadcast-client in web:
 > **Link:** [[dev source code](https://github.com/yuda-lyu/w-serv-broadcast/blob/master/web.html)]
 ```alias
-<script src="https://yuda-lyu.github.io/w-converhp/dist/w-converhp-client.umd.js"></script>
+<script src="https://yuda-lyu.github.io/w-conver-hapi/dist/w-converhp-client.umd.js"></script>
 <script src="https://yuda-lyu.github.io/w-serv-broadcast/dist/w-serv-broadcast-client.umd.js"></script>
 
 //WConverhpClient
@@ -294,11 +294,11 @@ instWConverClient.on('error', function(err) {
 ```
 
 ## 用法
-伺服端與前端寫於同一支ES module,以Node.js執行;通訊層用 `w-converhp`(須另行安裝),占用本機8080埠,並由其於工作目錄建立 `uploadTemp` 資料夾.
+伺服端與前端寫於同一支ES module,以Node.js執行;通訊層用 `w-conver-hapi`(須另行安裝),占用本機8080埠,並由其於工作目錄建立 `uploadTemp` 資料夾.
 
 ```alias
-import WConverhpServer from 'w-converhp/src/WConverhpServer.mjs'
-import WConverhpClient from 'w-converhp/src/WConverhpClient.mjs'
+import WConverhpServer from 'w-conver-hapi/src/WConverhpServer.mjs'
+import WConverhpClient from 'w-conver-hapi/src/WConverhpClient.mjs'
 import WServBroadcastServer from 'w-serv-broadcast/src/WServBroadcastServer.mjs'
 import WServBroadcastClient from 'w-serv-broadcast/src/WServBroadcastClient.mjs'
 

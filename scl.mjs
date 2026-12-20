@@ -1,4 +1,4 @@
-import WConverhpClient from 'w-converhp/src/WConverhpClient.mjs'
+import WConverhpClient from 'w-conver-hapi/src/WConverhpClient.mjs'
 import WServBroadcastClient from './src/WServBroadcastClient.mjs'
 
 

@@ -1,6 +1,6 @@
 //本檔為測試共用之輔助函式, 不含測試案例(檔名不帶.test., 不被mocha之test/*.test.mjs抓取)
 import waitFun from 'wsemi/src/waitFun.mjs'
-import WConverhpClient from 'w-converhp/src/WConverhpClient.mjs'
+import WConverhpClient from 'w-conver-hapi/src/WConverhpClient.mjs'
 
 
 //探測請求之函數名: 僅供waitServerReady使用, 不與本套件之[sys:polling]相混

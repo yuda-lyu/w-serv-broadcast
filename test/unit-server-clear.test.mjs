@@ -22,7 +22,7 @@ import { genTracer } from './tools/tracer.mjs'
 
 let delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-//poll, 模擬一次前端輪詢: 與w-converhp派發execute之參數形狀相同(func, input, pm)
+//poll, 模擬一次前端輪詢: 與w-conver-hapi派發execute之參數形狀相同(func, input, pm)
 let poll = (srv, clientId, pm) => {
     if (!pm) {
         pm = { resolve: () => {}, reject: () => {} }

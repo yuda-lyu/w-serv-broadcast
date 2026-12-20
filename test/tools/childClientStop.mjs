@@ -1,5 +1,5 @@
 import fs from 'fs'
-import WConverhpClient from 'w-converhp/src/WConverhpClient.mjs'
+import WConverhpClient from 'w-conver-hapi/src/WConverhpClient.mjs'
 import WServBroadcastClient from '../../src/WServBroadcastClient.mjs'
 
 
@@ -9,7 +9,7 @@ import WServBroadcastClient from '../../src/WServBroadcastClient.mjs'
 //W_KASE: backoff(連不上, 第1則通訊物件error後150ms停止, 即退避中)、inflight(第1次輪詢送出後200ms停止, 伺服端不回應)、
 //reentrant(於第1則通訊物件error之監聽器內同步停止)、idle(連上且2次輪詢皆已結束後停止)、ghost(同backoff, 供母行程於停止後重啟伺服端)、
 //token(第1次getToken懸置800ms, 第1次輪詢送出後200ms停止)
-//W_STRIP4=1: 模擬不支援opt.signal之通訊物件(execute只取3個參數, 如w-converhp 2.1.7以前)
+//W_STRIP4=1: 模擬不支援opt.signal之通訊物件(execute只取3個參數, 如w-conver-hapi 2.1.7以前)
 //W_TIMEOUT: 通訊物件每次嘗試之逾時(未給取預設); W_PORT: 伺服端之埠
 
 
@@ -19,7 +19,7 @@ let rel = () => Date.now() - t0
 
 let out = { tClear: null, tExit: null, commErrs: [], ours: [], retryLogs: [], tokens: [], unhandled: 0, settledAtClear: null }
 
-//console.log, 記錄w-converhp之重試訊息(wait ... to retry、retry n=...), 其餘照常輸出
+//console.log, 記錄w-conver-hapi之重試訊息(wait ... to retry、retry n=...), 其餘照常輸出
 let log0 = console.log
 console.log = (...args) => {
     let s = args.map((a) => String(a)).join(' ')
