@@ -6,9 +6,8 @@ import isfun from 'wsemi/src/isfun.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import ispint from 'wsemi/src/ispint.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
-import cint from 'wsemi/src/cint.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import getTrace from 'wsemi/src/getTrace.mjs'
 import genEeEmit from './genEeEmit.mjs'
 import { checkOptLog, genDiag } from './genDiag.mjs'
@@ -23,7 +22,7 @@ import pollingTokenKey from './pollingTokenKey.mjs'
  * @class
  * @param {Object} instWConverClient 輸入通訊服務實體物件，須為具emit、on與execute函數之eventemitter3事件物件(例如wsemi之evem所建立者)，可使用例如WConverhpClient等建立；未給、非事件物件(無emit或on)或無execute函數時，因無法輪詢而於建構時拋錯。通訊物件上之clientId(非空字串)可自訂本前端之識別，須唯一，否則與他人互相取走訊息，未給則隨機產生。同一通訊物件只能建立一個本前端，重建前須先呼叫clearBroadcast。本套件以execute('[sys:polling]', { clientId }, cbProgress, { signal })輪詢，第4參數之signal供停止時中止在途之輪詢(見clearBroadcast)，包裝通訊物件之execute者須原樣轉交第4參數；通訊物件須於每次呼叫結束移除其掛於該signal之監聽，且該監聽不得拋錯(於Node以uncaughtException結束行程)，WConverhpClient 2.1.8以上皆符合；須執行環境內建AbortController(Chrome 66、Firefox 57、Safari 11.1、Edge 16、Node 14.17以上)，否則建構時拋錯
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {Integer} [opt.timePolling=2000] 輸入每次輪詢間隔時間正整數，單位為毫秒ms，預設2000，0與無效值取預設，超過計時器上限2147483647者夾至上限；須明顯小於伺服端之在線逾時(固定10秒)，否則伺服端會判定斷線並丟棄期間之廣播。建構完成後立即輪詢一次(於建構子回傳後之計時器階段發出，不等滿一個間隔)，其後依此間隔(由建構起算)輪詢；監聽須於new之後同步掛上，否則可能錯過首輪之事件(例如openOnce)；首輪發出前即呼叫clearBroadcast者不發出任何輪詢
+ * @param {Integer} [opt.timePolling=2000] 輸入每次輪詢間隔時間正整數，單位為毫秒ms，預設2000，數字字串亦可，須在1至2147483647(計時器上限)之內，超出範圍與其他無效值(如0、小數、'0x10'、Infinity)取預設；須明顯小於伺服端之在線逾時(固定10秒)，否則伺服端會判定斷線並丟棄期間之廣播。建構完成後立即輪詢一次(於建構子回傳後之計時器階段發出，不等滿一個間隔)，其後依此間隔(由建構起算)輪詢；監聽須於new之後同步掛上，否則可能錯過首輪之事件(例如openOnce)；首輪發出前即呼叫clearBroadcast者不發出任何輪詢
  * @param {Function} [opt.getToken=null] 輸入取得token之函數(sync或async皆可)，由使用端提供，預設null(輪詢輸入不帶token，恰為{ clientId }，行為同未提供本選項時)。給予函數時，每輪輪詢前呼叫(不帶參數)，將其回傳之字串放於輪詢輸入之固定鍵__sysToken__(非字串取空字串)，供伺服端opt.verifyPolling驗證，伺服端交使用端監聽(clientEnter等)之前剝除此鍵(不論是否提供verifyPolling，放行後才交付)；每輪重新取得，故token可輪替；首輪於建構完成後立即發出：getToken同步回傳字串者首輪即帶該token，同步回傳非字串者(例如token尚未備妥而回傳undefined)首輪帶空字串(要求token之伺服端會拒絕該輪)，回傳Promise(例如async函數)者首輪等其resolve後才發出(取得期間不發出輪詢，resolve之值非字串者取空字串)。getToken拋錯或reject時該輪不發出輪詢，以{ msg: '[sys:polling] error', err }通知並轉為未連線，下一輪重新取得；取得token期間呼叫clearBroadcast者，其後不發出輪詢、不派發事件(本套件不中止使用端之getToken，惟其結果被丟棄)。token隨每次輪詢明文送出，傳輸安全(例如HTTPS)由使用端與通訊層負責。給了非函數(undefined與null除外)時建構拋錯(opt.getToken is not a function)
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，預設null(未給或非函數時不組事件物件，行為、時序與效能同未提供)，供測試與診斷以事件(而非等待毫秒)同步。於內部事件發生當下同步呼叫，e為凍結之事件物件{ type, ... }(欄位皆為原始值)；回調不帶接收者呼叫，其同步拋錯與回傳之rejection皆忽略，不影響輪詢與結果，回傳值不使用。type有：start(建構完成起輪詢，ms為輪詢間隔)、tick(輪詢計時器每次觸發〔含建構後立即之首輪〕，n為已開始之輪數，skipped為前一輪尚在途而本次略過〔不重入〕；於本事件之回調內停止者該輪不發出，不呼叫getToken與通訊物件之execute，不再通知request)、request(對通訊物件發出第n輪之輪詢，token為布林，表示該輪輸入是否帶token〔有給getToken者為true〕，不含token之值；getToken拋錯或reject之該輪不發出；於本事件之回調內停止者該輪亦不發出，不呼叫通訊物件之execute)、result(第n輪結果，reason為'ok'〔合格回應，msgs為回應之訊息數〕、'invalid'〔回應不合協定〕或'error'〔execute之reject、同步拋錯、未回傳Promise、getToken拋錯或reject〕，ok為reason是否為'ok'；皆早於該輪對應事件之派發)、emit(本套件事件已排定於1ms後派發，name為事件名)、deliver(事件已派發而監聽器皆已呼叫完，name為事件名，ok為監聽器是否皆未拋錯，final恆為false)、report(本套件改以error事件或診斷輸出〔console.error或opt.funLog〕通報：src為'listener'〔監聽器拋錯，name為其事件名；監聽器拋錯而error監聽器亦拋錯時，先通知後者〔name為'error'、via為'console'〕再通知原事件之通報〔via為'event'〕〕或'error'〔本套件自發之error於無error監聽者〕，msg為其描述字串，via為'event'或'console')、stop(clearBroadcast首次呼叫完成，inflight為停止時是否有進行中之輪詢〔已開始而尚未結算者，含尚未發出請求者，例如取得token期間，或停止於tick、request之回調內〕)。停止後除停止當下已在進行之那次派發之deliver與report外不再通知；停止前已排定而於停止後被閘門丟棄之事件不通知；回調內停止者，其後本應接續之動作(發出該輪輪詢、呼叫getToken、通知後續事件)皆不執行
  * @param {Boolean} [opt.logDetail=false] 輸入診斷輸出是否還原為遮罩後之細節(供除錯)，預設false。本套件之診斷輸出(error事件無監聽者時之error、停止後或error監聽器之監聽器拋錯)一律經wsemi之getDiag：預設false時只輸出固定標籤與安全摘要{ src, name, errType, errCode }，不含值(err可能含token或使用者識別)；true時console輸出遮罩後之細節(憑證樣式與getToken所得之token〔最近64個〕皆遮罩為***)。有給(非undefined、null)但非布林值時建構即同步拋錯(invalid opt.logDetail)，先於任何資源之配置
@@ -93,13 +92,9 @@ function WServBroadcastClient(instWConverClient, opt = {}) {
         throw new Error(`opt.getToken is not a function`)
     }
 
-    //timePolling, 正整數, 夾至計時器上限
-    //why: 原允許0而每次計時器觸發即輪詢; 超過計時器上限者Node會改為1ms而密集輪詢(TimeoutOverflowWarning)
-    let timePolling = get(opt, 'timePolling')
-    if (!ispint(timePolling)) {
-        timePolling = 2000
-    }
-    timePolling = Math.min(cint(timePolling), 2147483647)
+    //timePolling, 1至計時器上限之整數(數字字串轉為數值), 無效取預設
+    //why: 0使每次計時器觸發即輪詢; 超過計時器上限者Node會改為1ms而密集輪詢(TimeoutOverflowWarning); 原以ispint判定而收'0x10', 成為每16ms輪詢
+    let timePolling = getOptReader('w-serv-broadcast WServBroadcastClient', opt).int('timePolling', 2000, { use: 'timer', min: 1 }, 'an integer within 1 to 2147483647')
 
     //clientId
     let clientId = get(instWConverClient, 'clientId')

@@ -2,7 +2,7 @@
 
 本檔記當前已開發功能之最新狀態(各功能做到哪裡、對應之規則帳本條目與測試檔、已知缺口與待辦、最近一次驗證或發布之版本),只記現況、不寫過程(過程見 `sgud/exp/experience.md`);藍圖見 `sgud/rule/rulebook.md`.
 
-- 更新:2026-12-21(主控任務 bc1424:前端於 `onTrace` 之 `tick`/`request` 回調內停止者該輪不發出,R16;`opt.getToken` JSDoc 與 README 之首輪敘述更正;README 載明 `request` 事件之 `token` 為布林).
+- 更新:2026-12-22(主控,排程第 1057 項 SB-D1:前端 `timePolling` 改以 `getOptReader` 之 `rd.int` 讀取,R05;全套 221 passing,修前紅 2;待發布).前次 2026-12-21(主控任務 bc1424:前端於 `onTrace` 之 `tick`/`request` 回調內停止者該輪不發出,R16;`opt.getToken` JSDoc 與 README 之首輪敘述更正;README 載明 `request` 事件之 `token` 為布林).
 - 套件版本:`package.json` 為 1.1.87(本輪未動 version);**R16(晚於 1.1.87,僅及於在 `tick`/`request` 回調內停止者之可見行為改變、API 相容)**,版號由主控決定;R15 已在提交紀錄(`56ffa11`),其發布狀態本輪未連網覆核;事件命名(R13)待主控核可之事項不變.
 - 最近一次驗證:2026-12-21(bc1424)全套 220 passing、0 failing(199 + 新增 21〔`unit-client-stop-in-trace` 18、`unit-server-stop-in-trace` 3〕),`quiet-run --lock` 下平行全套連跑 6 次皆 220、`--no-parallel` 全套 1 次 220,新測試兩檔單獨連跑 20 次 0 失敗;修前紅(新案對未修 src)12 failing(tick 回調內停止 6、request 回調內停止 6)、9 passing(釘住既有派發閘門之回歸守門);mutcheck(改動行,4 項):首輪擊殺 1、存活 1(M003 等價)、逾時 2(M001、M004 以 `--rerun … --bail --test-timeout 30000` 縮範圍重跑轉被殺),另補自訂變異 6 項:擊殺 3(移除 `return`、移除 tick 之停止判斷、移除 execPolling 之停止判斷)、存活 3 皆等價(C001/C002 成對:早退時 `execIng` 設 false 或 true 皆不可觀察;C005 結算值不可觀察);eslint(src 與兩新測試檔)0 error;JSDoc 0 ERROR;`readme-lint --only w-serv-broadcast` 通過.
 - 前次驗證:2026-12-20(bc1409)全套 199 passing、0 failing(193 + 新增 6〔`unit-client-first-poll`〕),`quiet-run --lock … npm test` 連跑 2 次皆 199,`--no-parallel` 全套 1 次 199,新測試檔單獨連跑 20 次 0 失敗;修前紅(新案對未修 src)3 failing;變異 8 個(改動行):擊殺 6(M006 由補案擊殺)、等價 2(首輪延遲值 0→undefined/1);eslint 對改動檔 0 error.

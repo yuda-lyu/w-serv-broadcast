@@ -38,11 +38,12 @@
 - 刻意不套:伺服端未給/非有效物件時改用 evem 建立不連線之實體(`Sv:76-79`;族內伺服端同型,w-serv-webdata 之 `sgud/rule/rulebook.md:43`),已載於 JSDoc.
 - 測試:`test/unit-client-construct.test.mjs`、`test/unit-server-construct.test.mjs`.
 
-### R05 計時參數為正整數並夾至上限
+### R05 計時參數為 1 至計時器上限之整數,無效取預設
 
-- 規則:使用端可給之計時參數須為正整數(ispint;0 與無效值取預設),夾至 2147483647;協定上 timePolling 須明顯小於伺服端在線逾時 10 秒(JSDoc).
+- 規則:使用端可給之計時參數一律以 wsemi `getOptReader` 之 `rd.int(鍵, 預設, { use: 'timer', min: 1 })` 讀取(收數字字串;0、小數、`'0x10'`、`Infinity`、大於 2147483647 者取預設,不夾值;跨套件規格 K3、K4);不用 `ispint`(收 `'0x10'`);協定上 timePolling 須明顯小於伺服端在線逾時 10 秒(JSDoc).
 - 盤點:`grep -n "setInterval\|setTimeout\|timePolling" src/*.mjs`
-- 站點:`Cl:87-93`(已套);`Sv:333` 起之計時器固定 1000(刻意不套:常數).
+- 站點:`WServBroadcastClient.mjs` 之 `timePolling`(已套);`Sv:333` 起之計時器固定 1000(刻意不套:常數).
+- 刻意不套:伺服端之在線逾時不開放為選項(如 `opt.timeAlive`),維持固定 10 秒並文件化(2026-10-13 run01 審計,裁決 Q9:無使用端需求;即 L3「只做 F-1」所未採之 F-6).`Sv` 之 JSDoc 與 README 已載固定 10 秒;無新需求不重提.
 - 測試:`test/unit-client-construct.test.mjs`.
 
 ### R06 輪詢失敗之單一出口

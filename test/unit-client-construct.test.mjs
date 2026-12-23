@@ -6,7 +6,7 @@ import { genTracer } from './tools/tracer.mjs'
 
 
 //本檔對應之契約: 前端之通訊物件須為具execute函數之事件物件(例如WConverhpClient); 未給、非事件物件、或無execute函數者永遠無法輪詢, 於建構時即拋錯
-//另(WServBroadcastClient之JSDoc): 事件物件須具emit與on; timePolling為正整數, 0與無效值取預設2000, 超過計時器上限2147483647者夾至上限;
+//另(WServBroadcastClient之JSDoc): 事件物件須具emit與on; timePolling為1至2147483647(計時器上限)之整數或數字字串, 超出範圍與其他無效值取預設2000;
 //建構失敗(例如通訊物件不可擴充)時不殘留輪詢計時器; 進度回呼不取參數; 執行環境須內建AbortController, 否則建構時拋錯(見unit-client-abort-noac.test.mjs)
 
 
@@ -65,8 +65,8 @@ describe('client construct', function() {
         checkThrow(ev, 'instWConverClient is not an EventEmitter') //契約: 事件物件須具emit與on
     })
 
-    it('timePolling為0、負數、非整數或無效值時取預設2000', async function() {
-        for (let timePolling of [0, -1, 1.5, 'abc', null]) {
+    it('timePolling為0、負數、非整數、非十進位字串、超出計時器上限或其他無效值時取預設2000', async function() {
+        for (let timePolling of [0, -1, 1.5, 'abc', null, '0x10', '0b11', '', true, [50], Infinity, 2147483648]) {
             let tr = genTracer()
             let cli = WServBroadcastClient(genConnector(() => Promise.resolve([])), { timePolling, onTrace: tr.onTrace })
             cli.clearBroadcast()
@@ -75,7 +75,16 @@ describe('client construct', function() {
         }
     })
 
-    it('timePolling超過計時器上限時夾至上限, 不發出計時器溢位警告', async function() {
+    it('timePolling為有效之邊界值與數字字串時照用, 以數值為輪詢間隔', async function() {
+        for (let [timePolling, ms] of [[1, 1], ['50', 50], [2147483647, 2147483647], ['2147483647', 2147483647]]) {
+            let tr = genTracer()
+            let cli = WServBroadcastClient(genConnector(() => Promise.resolve([])), { timePolling, onTrace: tr.onTrace })
+            cli.clearBroadcast()
+            assert.deepStrictEqual(tr.of({ type: 'start' }).map((e) => e.ms), [ms], `timePolling=${timePolling}`) //契約: 有效範圍含兩端, 數字字串轉為數值
+        }
+    })
+
+    it('timePolling超過計時器上限時取預設2000, 不發出計時器溢位警告', async function() {
         let warnings = []
         let onWarning = (w) => {
             warnings.push(w.name)
@@ -85,14 +94,14 @@ describe('client construct', function() {
             let tr = genTracer()
             let cli = WServBroadcastClient(genConnector(() => Promise.resolve([])), { timePolling: 3000000000, onTrace: tr.onTrace })
             cli.clearBroadcast()
-            assert.deepStrictEqual(tr.of({ type: 'start' }).map((e) => e.ms), [2147483647]) //契約: 超過計時器上限者夾至上限(不會因溢位改為1ms而密集輪詢)
+            assert.deepStrictEqual(tr.of({ type: 'start' }).map((e) => e.ms), [2000]) //契約: 超過計時器上限者取預設(不會因溢位改為1ms而密集輪詢)
             assert.strict.equal(cli.nExec, 0)
             await new Promise((resolve) => setImmediate(resolve)) //警告於process.nextTick送達, 先於setImmediate
         }
         finally {
             process.off('warning', onWarning)
         }
-        assert.ok(!warnings.includes('TimeoutOverflowWarning'), `不應有TimeoutOverflowWarning, 實得: ${warnings}`) //契約: 夾至上限2147483647
+        assert.ok(!warnings.includes('TimeoutOverflowWarning'), `不應有TimeoutOverflowWarning, 實得: ${warnings}`) //契約: 超過計時器上限者取預設
     })
 
     it('通訊物件不可擴充而建構拋錯時, 不殘留輪詢計時器亦不輪詢', async function() {
