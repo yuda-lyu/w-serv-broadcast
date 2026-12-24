@@ -1,7 +1,9 @@
 import assert from 'assert'
+import { mock } from 'node:test'
 import evem from 'wsemi/src/evem.mjs'
 import WServBroadcastServer from '../src/WServBroadcastServer.mjs'
-import { delay, waitFor, pollRaw } from './tools/helpers.mjs'
+import { delay, waitFor, pollRaw, drive, advance, startPoll } from './tools/helpers.mjs'
+import { genTracer } from './tools/tracer.mjs'
 
 
 //本檔對應之契約(WServBroadcastServer之JSDoc與README, 離線時之先後):
@@ -14,8 +16,9 @@ import { delay, waitFor, pollRaw } from './tools/helpers.mjs'
 //made, 本檔建立之伺服端實體; 於after一律停止(停止可重複呼叫), 使斷言失敗時不殘留計時器而讓mocha自行結束
 let made = []
 
-//runScenario, 真實時間約11秒: a、c、d(與注入組之e)各輪詢一次後即不再輪詢(其佇列有未取走之廣播m1、m2、m3), b持續每秒輪詢;
-//  a、c、d、e約10秒後在線逾時離線:
+//runScenario, 假時鐘(見drive)下約13秒之情境: a、c、d(與注入組之e)各輪詢一次後即不再輪詢(其佇列有未取走之廣播m1、m2、m3), b持續每秒輪詢;
+//  時點: 建構後立即首次輪詢, 故在線逾時於10050毫秒之偵測點判定, 修剪計時器於10000與11000毫秒觸發; 離線至下一次修剪相隔950毫秒, 其間之各探測可確定抓到「靠修剪計時器才刪佇列」之行為
+//  a、c、d、e於10050毫秒離線, clientLeave於其後1毫秒送達:
 //    a於clientLeave監聽內(同步)探測並以同一clientId輪詢; c於clientLeave監聽返回後(setImmediate)才探測並輪詢
 //    d於離線後100ms: 先廣播m5, 再以同一clientId輪詢(離線後、重新輪詢前之廣播不得進入舊佇列)
 //    e(僅注入組): 離線前第二次輪詢之驗證懸置(未計入在線), 於a之clientLeave監聽內放行, 即驗證在途跨離線
@@ -25,9 +28,10 @@ let runScenario = async (withHook) => {
     gate.p = new Promise((resolve) => {
         gate.release = resolve
     })
-    let opt = {}
+    let tr = genTracer()
+    let opt = { onTrace: tr.onTrace }
     if (withHook) {
-        opt = { verifyPolling: (input) => (gate.on && input.clientId === 'e') ? gate.p : true }
+        opt.verifyPolling = (input) => (gate.on && input.clientId === 'e') ? gate.p : true
     }
     let srv = WServBroadcastServer(evem(), opt)
     made.push(srv)
@@ -52,10 +56,6 @@ let runScenario = async (withHook) => {
         }
     })
 
-    //錯開修剪計時器之週期點: 修剪計時器自建構起每1秒一次, 在線逾時約為首次輪詢後10秒, 兩者若相近則修前行為(靠修剪計時器於離線後最多1秒才刪佇列)會偶然被修剪計時器先刪而漏抓
-    //延後500ms使離線時點約落在兩次修剪之中間(距兩側各約0.5秒)
-    await delay(500)
-
     //首次輪詢: 建立佇列與在線身分
     await Promise.all(ids.map((id) => pollRaw(srv, { clientId: id })))
 
@@ -64,12 +64,13 @@ let runScenario = async (withHook) => {
     srv.broadcast('m1')
     srv.broadcast({ k: 2 })
 
-    //b持續輪詢(保持在線並取走廣播), 直到離線者完成探測; 注入組於約9秒時令e再輪詢一次(驗證懸置)
+    //b持續輪詢(保持在線並取走廣播), 直到離線者之clientLeave皆已送達; 注入組於約9秒時令e再輪詢一次(驗證懸置)
+    let condLeave = { type: 'deliver', name: 'clientLeave' }
     let t0 = Date.now()
     let sent3 = false
     let ePoll = null
     let bGot = []
-    while (!(probe.a && probe.c) && Date.now() - t0 < 16000) {
+    while (tr.count(condLeave) < ids.length - 1 && Date.now() - t0 < 16000) {
         await delay(1000)
         if (!sent3 && Date.now() - t0 >= 4000) {
             srv.broadcast('m3')
@@ -96,9 +97,11 @@ let runScenario = async (withHook) => {
     let rb = await pollRaw(srv, { clientId: 'b' })
     bGot.push(...rb.resolve.map((v) => v.data))
     let clients = srv.getClients().map((v) => v.key).sort()
+    let leavesByAlive = leaves.slice() //停止時另對在線者補發clientLeave, 故於停止前取
+    srv.clearBroadcast()
 
     return {
-        leaves,
+        leaves: leavesByAlive,
         a: probe.a ? { keys: probe.a.keys, poll: pa } : null,
         c: probe.c ? { keys: probe.c.keys, poll: pc } : null,
         d: probe.d ? { keys: probe.d.keys, poll: pd } : null,
@@ -119,17 +122,25 @@ describe('unit server leave queue', function() {
         })
     })
 
-    describe('在線逾時離線(真實時間, 約13秒)', function() {
+    describe('在線逾時離線(假時鐘)', function() {
 
         let res = {}
 
         before(async function() {
             this.timeout(60000)
-            let rs = await Promise.all([
-                runScenario(false),
-                runScenario(true),
-            ])
-            res = { 未注入verifyPolling: rs[0], 注入verifyPolling: rs[1] }
+            //在線逾時(固定10秒)與修剪週期(1秒)本身即規格, 以假時鐘(含Date, 在線偵測以Date.now判定)推進; setImmediate不替換, 供drive排空微任務
+            mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] })
+            try {
+                for (let [tag, withHook] of [['未注入verifyPolling', false], ['注入verifyPolling', true]]) {
+                    res[tag] = await drive(runScenario(withHook))
+                }
+            }
+            finally {
+                made.forEach((srv) => {
+                    srv.clearBroadcast()
+                })
+                mock.timers.reset()
+            }
         })
 
         for (let tag of ['未注入verifyPolling', '注入verifyPolling']) {
@@ -188,6 +199,45 @@ describe('unit server leave queue', function() {
                 assert.ok(r.clients.includes('e'), '放行之輪詢應使e重新進入在線') //契約: 放行後行為同一般輪詢(建立在線身分)
             })
 
+        })
+
+    })
+
+    describe('偵測到離線後、clientLeave派發前已重新輪詢(假時鐘)', function() {
+
+        beforeEach(function() {
+            mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] })
+        })
+
+        afterEach(function() {
+            made.forEach((srv) => {
+                srv.clearBroadcast()
+            })
+            mock.timers.reset()
+        })
+
+        it('clientLeave送達時getClients已含該clientId; 未重新輪詢者則不含', async function() {
+            for (let again of [true, false]) {
+                let srv = WServBroadcastServer(evem(), { funLog: () => {} })
+                made.push(srv)
+                let seen = []
+                srv.on('clientLeave', (clientId) => {
+                    seen.push([clientId, srv.getClients().map((v) => v.key)])
+                })
+                startPoll(srv, { clientId: 'a' })
+                let n = 0
+                while (srv.getClients().length > 0 && n < 11000) { //逐毫秒推進至偵測到離線之當下
+                    advance(1)
+                    n++
+                }
+                assert.deepStrictEqual([n, seen], [10050, []]) //前提: 已偵測到離線, clientLeave尚未送達
+                if (again) {
+                    startPoll(srv, { clientId: 'a' })
+                }
+                advance(1)
+                assert.deepStrictEqual(seen, [['a', again ? ['a'] : []]]) //契約: clientLeave送達時該clientId可能已重新在線, 可由getClients確認
+                srv.clearBroadcast()
+            }
         })
 
     })

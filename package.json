@@ -1,13 +1,13 @@
 {
   "name": "w-serv-broadcast",
-  "version": "1.1.89",
+  "version": "1.1.90",
   "description": "伺服端向前端(瀏覽器或Node.js)廣播資料與偵測在線之工具",
   "main": "dist/w-serv-broadcast-server.umd.js",
   "dependencies": {
-    "wsemi": "^1.9.124"
+    "wsemi": "^1.9.126"
   },
   "devDependencies": {
-    "w-conver-hapi": "^2.1.86",
+    "w-conver-hapi": "^2.1.87",
     "w-package-tools": "^1.1.42"
   },
   "scripts": {

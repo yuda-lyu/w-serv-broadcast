@@ -22,7 +22,8 @@ import { genDiag } from './genDiag.mjs'
 //    report(src, msg, via, name): 本套件改以error事件或診斷輸出(console.error或funLog)通報: src為'listener'(監聽器拋錯, name為其事件名, msg為listener of event[x] error)或'error'(本套件自發之error於無error監聽者時改以診斷輸出, msg為其msg), via為'event'(error事件)或'console'(診斷輸出)
 //      監聽器拋錯而error監聽器亦拋錯時, 先通知error監聽器之拋錯(src為'listener', name為'error', via為'console'), 再通知原事件之通報(via為'event')
 //    停止閘門丟棄之事件(排程時或派發當下已停止)不通知: 停止後除停止時已在進行之那次派發與補發事件外不再通知
-//  回傳eeEmit(name, ...args); eeEmit.final(name, ...args)不受停止閘門約束, 僅供伺服端停止時之補發
+//  回傳eeEmit(name, ...args); eeEmit.final(name, ...args)不受停止閘門約束, 僅供伺服端停止時之補發; eeEmit.withToken(token, name, ...args)同eeEmit, token為該事件內容可能含有之token
+//    withToken之token隨該次派發傳遞, 經診斷輸出通報時併入遮罩清單: 派發晚1ms, 其間其他輪詢之token可能已使其自genDiag之有界清單淘汰, 不可只靠該清單
 function genEeEmit(ev, opt = {}) {
 
     //isCleared
@@ -52,22 +53,24 @@ function genEeEmit(ev, opt = {}) {
     }
 
     //report, 經診斷輸出通報: 標籤為固定詞彙, 摘要只含來源、事件名與錯誤之類別與代碼, 所拋之值只在logDetail或funLog時以遮罩後之細節輸出
-    let report = (msg, err, src, name) => {
+    //token為該次派發所帶者(見withToken), 非空字串才併入遮罩清單(同genDiag之remember)
+    let report = (token, msg, err, src, name) => {
         let safe = { src, ...diag.brief(err) }
         if (name !== undefined) {
             safe.name = name
         }
-        diag(`[w-serv-broadcast] ${msg}`, safe, () => err, 'error')
+        let dg = typeof token === 'string' && token !== '' ? diag.with({ values: [token] }) : diag
+        dg(`[w-serv-broadcast] ${msg}`, safe, () => err, 'error')
     }
 
     //reportListener, 監聽器拋錯之通報(已通知deliver之後)
-    let reportListener = (name, err) => {
+    let reportListener = (token, name, err) => {
         let nm = String(name)
         let msg = `listener of event[${nm}] error`
 
         //停止後、error事件本身之監聽器、無error監聽者: 診斷輸出(不再發error事件)
         if (isCleared() || name === 'error' || listenerCount('error') === 0) {
-            report(msg, err, 'listener', nm)
+            report(token, msg, err, 'listener', nm)
             if (trace !== null) {
                 trace('report', { src: 'listener', msg, via: 'console', name: nm })
             }
@@ -79,7 +82,7 @@ function genEeEmit(ev, opt = {}) {
             ev.emit('error', { msg, err })
         }
         catch (err2) {
-            report('listener of event[error] error', err2, 'listener', 'error')
+            report(token, 'listener of event[error] error', err2, 'listener', 'error')
             if (trace !== null) {
                 trace('report', { src: 'listener', msg: 'listener of event[error] error', via: 'console', name: 'error' })
             }
@@ -89,8 +92,8 @@ function genEeEmit(ev, opt = {}) {
         }
     }
 
-    //funEmitOf, 實際派發; gated為是否受停止閘門約束; 不外拋(監聽器之拋錯於此攔截, 不交給evEmit)
-    let funEmitOf = (gated) => {
+    //funEmitOf, 實際派發; gated為是否受停止閘門約束, token為該次派發所帶者(無則undefined); 不外拋(監聽器之拋錯於此攔截, 不交給evEmit)
+    let funEmitOf = (gated, token) => {
         return (name, ...args) => {
             try {
                 let r = args[0]
@@ -102,7 +105,7 @@ function genEeEmit(ev, opt = {}) {
 
                 //check, 本套件自發之error無監聽者時改以診斷輸出
                 if (name === 'error' && listenerCount('error') === 0) {
-                    report(get(r, 'msg', ''), get(r, 'err'), 'error')
+                    report(token, get(r, 'msg', ''), get(r, 'err'), 'error')
                     if (trace !== null) {
                         trace('report', { src: 'error', msg: get(r, 'msg', ''), via: 'console' })
                     }
@@ -132,7 +135,7 @@ function genEeEmit(ev, opt = {}) {
                 }
 
                 if (threw) {
-                    reportListener(name, thrown)
+                    reportListener(token, name, thrown)
                     return false
                 }
                 return b
@@ -140,7 +143,7 @@ function genEeEmit(ev, opt = {}) {
             catch (err) {
                 //本函數之內部失敗(例如事件物件之listenerCount拋錯)亦不外拋(外拋則由evEmit以console.error輸出原值): 同自發之error以診斷輸出通報
                 try {
-                    report('internal error', err, 'error')
+                    report(token, 'internal error', err, 'error')
                     if (trace !== null) {
                         trace('report', { src: 'error', msg: 'internal error', via: 'console' })
                     }
@@ -155,20 +158,30 @@ function genEeEmit(ev, opt = {}) {
     let funEmitGated = funEmitOf(true)
     let funEmitFinal = funEmitOf(false)
 
-    //eeEmit
-    let eeEmit = (name, ...args) => {
+    //send, 排定一次受停止閘門約束之派發
+    let send = (funEmit, name, args) => {
 
         //check, 已停止者不再排程
         if (isCleared()) {
             return
         }
 
-        evEmitDelay(ev, name, args, { tag: 'w-serv-broadcast', funEmit: funEmitGated })
+        evEmitDelay(ev, name, args, { tag: 'w-serv-broadcast', funEmit })
 
         //emit, 於排定之後通知: 回調內停止者, 該事件已排定而於派發當下被停止閘門丟棄
         if (trace !== null) {
             trace('emit', { name, final: false })
         }
+    }
+
+    //eeEmit
+    let eeEmit = (name, ...args) => {
+        send(funEmitGated, name, args)
+    }
+
+    //withToken, 事件內容可能含該次輪詢之token者
+    eeEmit.withToken = (token, name, ...args) => {
+        send(funEmitOf(true, token), name, args)
     }
 
     //final, 停止時之補發, 不受停止閘門約束

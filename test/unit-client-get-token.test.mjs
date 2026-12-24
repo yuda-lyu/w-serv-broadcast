@@ -1,12 +1,12 @@
 import assert from 'assert'
 import WServBroadcastClient from '../src/WServBroadcastClient.mjs'
-import { delay, waitFor, countTimeout, genConnector, recordClient } from './tools/helpers.mjs'
+import { delay, waitFor, countTimeout, genConnector, recordClient, genBadFuns, withThrowGetter } from './tools/helpers.mjs'
 
 
 //本檔對應之契約(WServBroadcastClient之JSDoc, opt.getToken):
 //使用端可給getToken(sync或async皆可), 每次輪詢前呼叫, 其回傳之字串放於輪詢輸入之固定鍵__sysToken__(非字串取空字串);
 //getToken拋錯或reject時該輪不發出輪詢, 以{ msg: '[sys:polling] error', err }通知並轉為未連線, 下一輪恢復; 停止時getToken在途者其後不發出輪詢、不派發事件;
-//未給getToken(undefined或null)時輪詢輸入恰為{ clientId }(同現行); 給了但非函數者於建構時拋錯(不殘留計時器、不掛載clearBroadcast)
+//未給getToken(undefined或null)時輪詢輸入恰為{ clientId }(同現行); 給了但非可用之函數者於建構時以固定訊息拋錯(不殘留計時器、不掛載clearBroadcast)
 
 
 let KEY = '__sysToken__'
@@ -245,9 +245,25 @@ describe('client getToken', function() {
             let n0 = countTimeout()
             assert.throws(() => {
                 made.push(WServBroadcastClient(conn, { getToken: v })) //契約成立時建構即拋錯而不會登記; 紅燈時登記以便afterEach停止
-            }, { message: 'opt.getToken is not a function' }, String(typeof v)) //契約: 給了非函數者於建構時拋錯
+            }, (err) => err.message === 'invalid opt.getToken: must be a function', String(typeof v)) //契約: 給了非函數者於建構時以固定訊息拋錯
             assert.strict.equal(countTimeout(), n0, '不殘留計時器') //契約: 建構失敗時不留下計時器(R04)
             assert.strict.equal(conn.clearBroadcast, undefined, '不掛載clearBroadcast') //契約: 先驗後配(R04)
+        }
+    })
+
+    it('getToken為async generator函數、已撤銷之Proxy, 或讀取即拋錯時, 建構即以固定訊息拋錯, 不殘留計時器且不輪詢', async function() {
+        let cases = genBadFuns().map(([name, v]) => [name, { getToken: v }])
+        cases.push(['存取器拋錯', withThrowGetter({}, 'getToken')])
+        for (let [name, opt] of cases) {
+            let conn = genConnector(() => Promise.resolve([]))
+            let n0 = countTimeout()
+            assert.throws(() => {
+                made.push(WServBroadcastClient(conn, opt))
+            }, (err) => err.message === 'invalid opt.getToken: must be a function', name) //契約: 不能作為回呼者與讀取拋錯者, 同非函數(訊息不含使用端之錯誤)
+            assert.strict.equal(countTimeout(), n0, `${name}: 不殘留計時器`) //契約: 建構失敗時不留下計時器(R04)
+            assert.strict.equal(conn.clearBroadcast, undefined, `${name}: 不掛載clearBroadcast`) //契約: 先驗後配(R04)
+            await delay(10)
+            assert.strict.equal(conn.nExec, 0, `${name}: 不輪詢`) //契約: 不得帶無效之token照常輪詢
         }
     })
 

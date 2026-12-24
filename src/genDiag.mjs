@@ -1,4 +1,5 @@
-import get from 'lodash-es/get.js'
+import isbol from 'wsemi/src/isbol.mjs'
+import isfun from 'wsemi/src/isfun.mjs'
 import getDiag from 'wsemi/src/getDiag.mjs'
 import getDiagSecrets from 'wsemi/src/getDiagSecrets.mjs'
 
@@ -7,27 +8,24 @@ import getDiagSecrets from 'wsemi/src/getDiagSecrets.mjs'
 //  預設只輸出固定標籤與安全摘要(不含error事件內容之值: 其可能含token或使用者識別), opt.logDetail為true時輸出遮罩後之細節, opt.funLog(label, safe, detail)給予時診斷輸出只交給它
 
 
-//SAFE_KEYS, 本套件之safe會用到之鍵(白名單外之鍵由getDiag丟棄; errType、errCode恆含): src為通報來源('listener'監聽器拋錯、'error'本套件自發之error), name為監聽器拋錯之事件名
-const SAFE_KEYS = ['src', 'name']
+//SAFE_KEYS, 本套件之safe會用到之鍵(白名單外之鍵由getDiag丟棄; errType、errCode恆含): src為通報來源('listener'監聽器拋錯、'error'本套件自發之error), name為監聽器拋錯之事件名;
+//  fn與reason為啟動提示之套件名與原因(鍵名同wsemi之getOptReader交給funLog之{ fn, reason, key }, 使用端可用同一個鍵篩選)
+const SAFE_KEYS = ['src', 'name', 'fn', 'reason']
 
 //TOKEN_MAX, 記住之token數量上限(依序淘汰最舊者): 伺服端每個前端皆可帶不同token, 須有界
 const TOKEN_MAX = 64
 
 
-//checkOptLog, 診斷輸出設定之型別檢核, 供WServBroadcastServer與WServBroadcastClient建構時使用: 型別錯誤即拋Error(與w-serv-webdata相同), undefined與null視為未給
+//checkOptLog, 讀取診斷輸出設定, 供WServBroadcastServer與WServBroadcastClient建構時使用; rd為該端之選項讀取器(wsemi之getOptReader), 不拋錯
+//  給了而型別不對、或讀取拋錯者視為未給而取預設(與w-serv-webdata、w-serv-hapi相同), opt.debug恰為true時由rd各提示一次
 //  logDetail: 布林(僅原生布林值), 預設false; true時console輸出還原為含錯誤原文之細節(供除錯), 憑證與token仍遮罩
 //  funLog: 函數(label, safe, detail), 預設無; 給予時診斷輸出只交給它(不寫console), detail為完整細節(憑證與token已遮罩)
 //  回傳固定快照{ logDetail, funLog }, 其後各路徑共用此快照, 不再讀取使用端的opt(getter可能前後不同)
-function checkOptLog(opt) {
-    let logDetail = get(opt, 'logDetail', null)
-    if (logDetail !== undefined && logDetail !== null && typeof logDetail !== 'boolean') {
-        throw new Error('invalid opt.logDetail')
+function checkOptLog(rd) {
+    return {
+        logDetail: rd('logDetail', false, isbol, 'a boolean', 'false'),
+        funLog: rd('funLog', null, isfun, 'a function', 'none'),
     }
-    let funLog = get(opt, 'funLog', null)
-    if (funLog !== undefined && funLog !== null && typeof funLog !== 'function') {
-        throw new Error('invalid opt.funLog')
-    }
-    return { logDetail: logDetail === true, funLog: typeof funLog === 'function' ? funLog : null }
 }
 
 

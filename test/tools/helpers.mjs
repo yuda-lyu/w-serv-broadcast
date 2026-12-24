@@ -19,9 +19,9 @@ let advance = (ms) => {
 }
 
 
-//waitFor, 至多等msMax毫秒直到fn()為真, 回傳最後之fn()
+//waitFor, 至多等msMax毫秒直到fn()為真, 回傳最後之fn(); msMax只防懸置, 條件成立時立即返回
 //why: 以固定時窗計算輪數之斷言於平行執行之負載下會因計時器延遲而少輪(flaky), 改為等條件成立
-let waitFor = async (fn, msMax = 3000) => {
+let waitFor = async (fn, msMax = 20000) => {
     let t0 = Date.now()
     while (!fn() && Date.now() - t0 < msMax) {
         await delay(10)
@@ -33,6 +33,41 @@ let waitFor = async (fn, msMax = 3000) => {
 //countTimeout, 目前行程之Timeout數(含setTimeout與setInterval), 供檢查計時器是否殘留
 let countTimeout = () => {
     return process.getActiveResourcesInfo().filter((v) => v === 'Timeout').length
+}
+
+
+//trackTimers, 自呼叫起記錄其後建立之計時器(setTimeout與setInterval), live()回傳尚未觸發亦未清除者之數, 用畢須restore()
+//why: countTimeout計全行程之計時器, 於非同步測試內隨他者增減: mocha於測試函數回傳Promise後才起該案之逾時計時器, 前一案留下之短暫計時器(如pollRaw之等待上限)亦可能於期間到期
+let trackTimers = () => {
+    let lives = new Set()
+    let { setTimeout: st0, setInterval: si0, clearTimeout: ct0, clearInterval: ci0 } = globalThis
+    globalThis.setTimeout = (fn, ms, ...args) => {
+        let t = st0((...as) => {
+            lives.delete(t)
+            fn(...as)
+        }, ms, ...args)
+        lives.add(t)
+        return t
+    }
+    globalThis.setInterval = (fn, ms, ...args) => {
+        let t = si0(fn, ms, ...args)
+        lives.add(t)
+        return t
+    }
+    globalThis.clearTimeout = (t) => {
+        lives.delete(t)
+        ct0(t)
+    }
+    globalThis.clearInterval = (t) => {
+        lives.delete(t)
+        ci0(t)
+    }
+    return {
+        live: () => lives.size,
+        restore: () => {
+            Object.assign(globalThis, { setTimeout: st0, setInterval: si0, clearTimeout: ct0, clearInterval: ci0 })
+        },
+    }
 }
 
 
@@ -152,11 +187,136 @@ let pollRaw = (srv, input, msWait = 30, func = '[sys:polling]') => {
 }
 
 
+//startPoll, 發出一次輪詢並記錄全部回覆(不設等待上限, 重複回覆亦記錄), 供斷言回覆之時點與次數
+let startPoll = (srv, input, func = '[sys:polling]') => {
+    let outs = []
+    let pm = {
+        resolve: (v) => {
+            outs.push({ resolve: v })
+        },
+        reject: (v) => {
+            outs.push({ reject: v })
+        },
+    }
+    srv.emit('execute', func, input, pm)
+    return outs
+}
+
+
+//flush, 排空微任務(以setImmediate讓出; 使用假時鐘之各案皆不替換setImmediate)
+let flush = () => new Promise((resolve) => setImmediate(resolve))
+
+
+//drive, 以假時鐘(mock.timers, 須已enable)逐毫秒推進並於每毫秒後排空微任務, 直到pm結算, 回傳pm
+//why: advance為同步推進, 期間之await續行不會執行; 以await串接多個等待之情境須每毫秒讓出
+let drive = async (pm) => {
+    let st = { done: false }
+    let settle = () => {
+        st.done = true
+    }
+    pm.then(settle, settle)
+    while (!st.done) {
+        advance(1)
+        await flush()
+    }
+    return pm
+}
+
+
+//genRevoked, 已撤銷之Proxy(包函數): typeof為function而任何讀取與呼叫皆拋錯, 故不可內插於訊息
+let genRevoked = () => {
+    let { proxy, revoke } = Proxy.revocable(() => {}, {})
+    revoke()
+    return proxy
+}
+
+
+//genBadFuns, typeof為function而不可作為使用端回呼者, 各項為[名稱, 值]
+let genBadFuns = () => {
+    return [
+        ['async generator函數', async function* () {
+            yield 1
+        }],
+        ['已撤銷之Proxy', genRevoked()],
+    ]
+}
+
+
+//genBadOpts, 不是一般物件之opt, 各項為[名稱, 值]
+let genBadOpts = () => {
+    class Opt {}
+    return [
+        ['類別實例', new Opt()],
+        ['Object.create(父物件)', Object.create({ timePolling: 50 })],
+        ['空字串', ''],
+        ['字串', 'abc'],
+        ['數字', 1],
+        ['false', false],
+        ['陣列', []],
+        ['函數', () => {}],
+        ['Map', new Map()],
+    ]
+}
+
+
+//genOkOpts, 視為未給或為一般物件之opt, 各項為[名稱, 值]
+let genOkOpts = () => {
+    return [
+        ['undefined', undefined],
+        ['null', null],
+        ['{}', {}],
+        ['Object.create(null)', Object.create(null)],
+        ['包一般物件之Proxy', new Proxy({}, {})],
+    ]
+}
+
+
+//withThrowGetter, 於opt加一個讀取即拋錯之鍵, 回傳opt
+let withThrowGetter = (opt, key) => {
+    Object.defineProperty(opt, key, {
+        enumerable: true,
+        get: () => {
+            throw new Error('getter boom')
+        },
+    })
+    return opt
+}
+
+
+//withCountGetter, 將opt之各鍵改為計次之存取器, 回傳{ opt, reads }, reads為各鍵被讀取之次數
+let withCountGetter = (o) => {
+    let opt = {}
+    let reads = {}
+    for (let [key, v] of Object.entries(o)) {
+        reads[key] = 0
+        Object.defineProperty(opt, key, {
+            enumerable: true,
+            configurable: true, //供其後改為他值
+            get: () => {
+                reads[key]++
+                return v
+            },
+        })
+    }
+    return { opt, reads }
+}
+
+
 export {
     delay,
     advance,
     waitFor,
+    startPoll,
+    flush,
+    drive,
+    genRevoked,
+    genBadFuns,
+    genBadOpts,
+    genOkOpts,
+    withThrowGetter,
+    withCountGetter,
     countTimeout,
+    trackTimers,
     captureConsole,
     hasCall,
     getFreePort,

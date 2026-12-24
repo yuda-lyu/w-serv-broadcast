@@ -3,16 +3,16 @@ import { spawn } from 'child_process'
 import { mock } from 'node:test'
 import evem from 'wsemi/src/evem.mjs'
 import WServBroadcastServer from '../src/WServBroadcastServer.mjs'
-import { captureConsole, hasCall, advance } from './tools/helpers.mjs'
+import { captureConsole, hasCall, advance, startPoll, flush } from './tools/helpers.mjs'
 import { genTracer } from './tools/tracer.mjs'
 
 
 //本檔對應之契約: 伺服端clearBroadcast為停止並釋放——清除本套件之計時器與在線偵測, 使行程可立即結束;
-//對已發出clientEnter之客戶端補發clientLeave與clientChange使進出成對, 其後不再派發事件、不再回應輪詢;
+//對已發出clientEnter之客戶端補發clientLeave與clientChange使進出成對, 其後不再派發事件、不再處理輪詢;
 //停止後broadcast無作用、getClients回傳[]、getMessages回傳{}; 可重複呼叫
-//另(WServBroadcastServer之JSDoc): 停止前已排定而尚未送達之事件不再派發; 補發只對已送達clientEnter而未送達clientLeave之客戶端, 帶該客戶端最後一次輪詢之輸入;
+//另(WServBroadcastServer之JSDoc): 停止前已排定而尚未送達之事件不再派發; 補發只對已送達clientEnter而未送達clientLeave之客戶端, data恆為{ clientId };
 //停止後之監聽器拋錯(含補發事件之監聽器)以console.error輸出; 呼叫當下那次派發之其餘監聽器仍會收到該事件;
-//於同一次execute派發中、比本套件早註冊之監聽內停止時, 本套件不回應該次輪詢
+//於同一次execute派發中、比本套件早註冊之監聽內停止時, 本套件以固定訊息[sys:polling] stopped拒絕該次輪詢, 其他函數名仍不回應
 //
 //同步方式(規格: dspec/計時器相關函數之觀察回調與測試.md): 以opt.onTrace之事件為同步點(見tools/tracer.mjs), 不以固定等待;
 //  deliver(change): 一次進出之事件已送達使用端; deliver(change, final): 停止時補發之事件已送達; emit: 事件已排定而尚未派發
@@ -115,7 +115,7 @@ srv.emit('execute', '[sys:polling]', { clientId: 'c1' }, pm)
         srv.clearBroadcast()
         await tr.wait(condChangeFinal, 2) //兩者之補發皆已送達
         assert.deepStrictEqual(ms.slice(n), ['leave|c1', 'change|1', 'leave|c2', 'change|0']) //契約: 補發clientLeave與clientChange
-        assert.deepStrictEqual(datas, [{ clientId: 'c1' }, { clientId: 'c2' }]) //契約: clientLeave帶該客戶端輪詢時所送之輸入物件
+        assert.deepStrictEqual(datas, [{ clientId: 'c1' }, { clientId: 'c2' }]) //契約: clientLeave之data恆為{ clientId }
     })
 
     it('停止前尚未發出clientEnter之客戶端, 不補發clientLeave亦不再發clientEnter', async function() {
@@ -307,7 +307,7 @@ srv.emit('execute', '[sys:polling]', { clientId: 'c1' }, pm)
         assert.ok(hasCall(calls, 'listener of event[clientLeave] error'), `應以console.error輸出, 實得: ${JSON.stringify(calls.map((args) => String(args[0])))}`) //契約: 停止後之監聽器拋錯(含補發事件之監聽器)以console.error輸出
     })
 
-    it('補發之clientLeave帶該客戶端最後一次輪詢之輸入', async function() {
+    it('補發之clientLeave之data恰為{ clientId }, 不含歷次輪詢輸入之其他欄位', async function() {
         let tr = genTracer()
         let srv = WServBroadcastServer(evem(), { onTrace: tr.onTrace })
         let datas = []
@@ -317,10 +317,10 @@ srv.emit('execute', '[sys:polling]', { clientId: 'c1' }, pm)
         let pm = { resolve: () => {}, reject: () => {} }
         srv.emit('execute', '[sys:polling]', { clientId: 'c1', v: 1 }, pm)
         await tr.wait(condChange) //c1之進入已送達
-        srv.emit('execute', '[sys:polling]', { clientId: 'c1', v: 2 }, pm) //已在線, 更新其最後一次輸入
+        srv.emit('execute', '[sys:polling]', { clientId: 'c1', v: 2 }, pm) //已在線者再次輪詢
         srv.clearBroadcast()
         await tr.wait(condChangeFinal)
-        assert.deepStrictEqual(datas, [{ clientId: 'c1', v: 2 }]) //契約: 補發帶該客戶端最後一次輪詢之輸入(與在線逾時之clientLeave一致)
+        assert.deepStrictEqual(datas, [{ clientId: 'c1' }]) //契約: 補發之data恆為{ clientId }(與在線逾時之clientLeave一致)
     })
 
     it('於監聽器內停止時, 同一次派發之其餘監聽器仍收到該事件', async function() {
@@ -335,28 +335,47 @@ srv.emit('execute', '[sys:polling]', { clientId: 'c1' }, pm)
         assert.deepStrictEqual(ms, ['enter|c1', 'leave|c1', 'change|0']) //契約: 呼叫當下那次派發之其餘監聽器仍會收到該事件; 其後只有補發
     })
 
-    it('於同一次execute派發中、比本套件早註冊之監聽內停止, 本套件不回應該次輪詢', async function() {
+    it('於同一次execute派發中、比本套件早註冊之監聽內停止, 本套件以固定訊息拒絕該次輪詢, 不呼叫鉤子、不建立狀態', async function() {
+        for (let withHook of [false, true]) {
+            let ev = evem()
+            let srv = null
+            let nHook = 0
+            ev.on('execute', () => {
+                if (srv !== null) {
+                    srv.clearBroadcast()
+                }
+            })
+            let hook = () => {
+                nHook++
+                return true
+            }
+            srv = WServBroadcastServer(ev, withHook ? { verifyPolling: hook } : {})
+            let ms = record(srv)
+            let outs = startPoll(srv, { clientId: 'c1' })
+            assert.deepStrictEqual(outs, [{ reject: '[sys:polling] stopped' }]) //契約: 停止時在途之輪詢以固定訊息拒絕(前端不必等到自身逾時)
+            await delay(50)
+            assert.deepStrictEqual(outs, [{ reject: '[sys:polling] stopped' }]) //契約: 只回覆一次
+            assert.strict.equal(nHook, 0) //契約: 停止後不再驗證
+            assert.deepStrictEqual(ms, []) //契約: 停止後不再派發事件
+            assert.deepStrictEqual(srv.getMessages(), {}) //契約: 停止後getMessages回傳{}
+            srv.broadcast('x')
+            assert.deepStrictEqual(srv.getMessages(), {}) //契約: 停止後broadcast無作用
+            assert.deepStrictEqual(srv.getClients(), []) //契約: 停止後getClients回傳[]
+        }
+    })
+
+    it('於同一次execute派發中、比本套件早註冊之監聽內停止, 函數名為其他者仍不回應', async function() {
         let ev = evem()
         let srv = null
-        ev.on('execute', (func) => {
-            if (func === '[sys:polling]' && srv !== null) {
+        ev.on('execute', () => {
+            if (srv !== null) {
                 srv.clearBroadcast()
             }
         })
         srv = WServBroadcastServer(ev)
-        let resolved = false
-        poll(srv, 'c1', {
-            resolve: () => {
-                resolved = true
-            },
-            reject: () => {},
-        })
-        await delay(50)
-        assert.strict.equal(resolved, false) //契約: 停止後不再回應輪詢
-        assert.deepStrictEqual(srv.getMessages(), {}) //契約: 停止後getMessages回傳{}
-        srv.broadcast('x')
-        assert.deepStrictEqual(srv.getMessages(), {}) //契約: 停止後broadcast無作用
-        assert.deepStrictEqual(srv.getClients(), []) //契約: 停止後getClients回傳[]
+        let outs = startPoll(srv, { clientId: 'c1' }, 'foo')
+        await flush()
+        assert.deepStrictEqual(outs, []) //契約: 其他函數名由應用端之監聽回應, 本套件不論是否停止皆不回應
     })
 
 })

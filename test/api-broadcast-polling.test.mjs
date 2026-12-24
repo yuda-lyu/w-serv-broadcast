@@ -60,7 +60,7 @@ let startServer = async (o = {}) => {
             }
         })
     }
-    await waitServerReady(srv, url, () => errs.find((s) => s.includes('start server error'))) //待伺服器可服務(連線探測, 非固定等待)
+    await waitServerReady(srv, () => errs.find((s) => s.includes('start server error'))) //待伺服器可服務(等通訊服務之ready, 非固定等待)
     return srv
 }
 

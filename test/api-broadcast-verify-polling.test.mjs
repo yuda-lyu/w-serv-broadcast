@@ -9,7 +9,7 @@ import { waitServerReady } from './tools/serverReady.mjs'
 
 //本檔以真WConverhpServer/WConverhpClient經HTTP(每案以listen(0)取空埠, 各案循序)驗證輪詢之身分驗證鉤子, 對應之契約(兩端JSDoc):
 //伺服端opt.verifyPolling於每次[sys:polling]之任何副作用之前呼叫, 傳入輸入(含clientId與前端getToken所放之固定鍵__sysToken__), 嚴格true才放行,
-//拒絕者以固定訊息[sys:polling] permission denied拒絕、不建立佇列與在線身分、不觸發clientEnter、發error事件; 放行後交使用端監聽之data已剝除token;
+//拒絕者以固定訊息[sys:polling] permission denied拒絕、不建立佇列與在線身分、不觸發clientEnter、發error事件; 交使用端監聽之data恆為{ clientId }(不含token);
 //前端opt.getToken之回傳值放於輸入之固定鍵__sysToken__; 被拒絕之前端每輪以輪詢失敗通知({ msg: '[sys:polling] error', err })且不視為已連線
 
 
@@ -53,7 +53,7 @@ let startServer = async (o = {}) => {
         errs.push(e)
     })
     try {
-        await waitServerReady(srv, url, () => commErrs.find((s) => s.includes('start server error'))) //待伺服器可服務(連線探測, 非固定等待)
+        await waitServerReady(srv, () => commErrs.find((s) => s.includes('start server error'))) //待伺服器可服務(等通訊服務之ready, 非固定等待)
     }
     catch (err) {
         //失敗時自行釋放(呼叫端之finally尚未接手): 停止本套件之計時器與通訊服務

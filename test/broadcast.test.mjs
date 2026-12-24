@@ -122,7 +122,7 @@ describe('broadcast', function() {
         let port = await getFreePort() //空埠, 不用固定埠(開發伺服器常用之8080等)
         let pm = w.genPm()
         let { srv, errs } = runServer(port)
-        await waitServerReady(srv, `http://localhost:${port}`, () => errs.find((s) => s.includes('start server error'))) //前端建構後即輪詢, 須待伺服器可服務
+        await waitServerReady(srv, () => errs.find((s) => s.includes('start server error'))) //前端建構後即輪詢, 須待伺服器可服務
         runClient(port)
         setTimeout(() => {
             // console.log('msAll', JSON.stringify(msAll))

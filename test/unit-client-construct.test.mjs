@@ -1,13 +1,16 @@
 import assert from 'assert'
 import evem from 'wsemi/src/evem.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import WServBroadcastClient from '../src/WServBroadcastClient.mjs'
-import { waitFor, countTimeout, genConnector, recordClient } from './tools/helpers.mjs'
+import { waitFor, countTimeout, genConnector, recordClient, genBadFuns, genBadOpts, genOkOpts, withCountGetter, withThrowGetter, captureConsole } from './tools/helpers.mjs'
 import { genTracer } from './tools/tracer.mjs'
 
 
 //本檔對應之契約: 前端之通訊物件須為具execute函數之事件物件(例如WConverhpClient); 未給、非事件物件、或無execute函數者永遠無法輪詢, 於建構時即拋錯
 //另(WServBroadcastClient之JSDoc): 事件物件須具emit與on; timePolling為1至2147483647(計時器上限)之整數或數字字串, 超出範圍與其他無效值取預設2000;
-//建構失敗(例如通訊物件不可擴充)時不殘留輪詢計時器; 進度回呼不取參數; 執行環境須內建AbortController, 否則建構時拋錯(見unit-client-abort-noac.test.mjs)
+//建構失敗(例如通訊物件不可擴充)時不殘留輪詢計時器; 進度回呼不取參數; 執行環境須內建AbortController, 否則建構時拋錯(見unit-client-abort-noac.test.mjs);
+//opt須為一般物件(undefined與null視為未給), 否則建構時拋錯; 各選項只於建構時讀取一次; opt.debug恰為true時, 未宣告之鍵與給了而無效致取預設之鍵各提示一次;
+//通訊物件上之clientId為長度1至128之字串者照用, 不合者隨機產生(給了而不合者, opt.debug恰為true時提示一次, 不含值)
 
 
 let delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -22,7 +25,202 @@ let checkThrow = (inst, msg) => {
 }
 
 
+//made, 本檔各案所建立者(預期建構拋錯者契約成立時不會登記), 於afterEach一律停止(停止可重複呼叫)
+let made = []
+
+//checkFail, 建構須拋出恰為msg之錯誤, 且不留下計時器與掛載屬性
+let checkFail = (inst, opt, msg, name) => {
+    let n0 = countTimeout()
+    assert.throws(() => {
+        made.push(WServBroadcastClient(inst, opt))
+    }, (err) => err.message === msg, name)
+    assert.strict.equal(countTimeout(), n0, `${name}: 不留計時器`) //契約: 建構失敗時不殘留輪詢計時器
+    assert.strict.equal(inst.clearBroadcast, undefined, `${name}: 不掛載clearBroadcast`) //契約: 先驗後配
+}
+
+
 describe('client construct', function() {
+
+    afterEach(function() {
+        made.forEach((cli) => {
+            cli.clearBroadcast()
+        })
+        made.length = 0
+    })
+
+    it('emit非函數, 或emit、on、execute為async generator函數或已撤銷之Proxy時, 建構即拋錯且不留下任何資源', function() {
+        let cases = [['1', 1], ['字串', 'x'], ['null', null], ['{}', {}]].map(([name, v]) => [`emit為${name}`, 'emit', v])
+        for (let key of ['emit', 'on', 'execute']) {
+            for (let [name, v] of genBadFuns()) {
+                cases.push([`${key}為${name}`, key, v])
+            }
+        }
+        for (let [name, key, v] of cases) {
+            let ev = genConnector(() => Promise.resolve([]))
+            ev[key] = v
+            let msg = key === 'execute' ? 'instWConverClient.execute is not a function' : 'instWConverClient is not an EventEmitter'
+            checkFail(ev, undefined, msg, name) //契約: 須具可用之emit、on與execute
+        }
+    })
+
+    it('opt不是一般物件時建構即以固定訊息拋錯, 且不留下任何資源', function() {
+        for (let [name, opt] of genBadOpts()) {
+            checkFail(genConnector(() => Promise.resolve([])), opt, 'invalid opt: must be a readable object', name) //契約: opt須為一般物件
+        }
+    })
+
+    it('opt為undefined、null、空物件、無原型物件、包一般物件之Proxy時建構成功', async function() {
+        for (let [name, opt] of genOkOpts()) {
+            let cli = WServBroadcastClient(genConnector(() => Promise.resolve([])), opt)
+            made.push(cli)
+            assert.ok(await waitFor(() => cli.nExec === 1), `${name}: 應發出首輪`) //契約: undefined與null視為未給
+        }
+    })
+
+    it('通訊物件與opt皆無效時, 先報通訊物件之錯', function() {
+        let ev = evem()
+        checkFail(ev, [], 'instWConverClient.execute is not a function', '無execute且opt為陣列') //契約: 檢查順序
+    })
+
+    it('各選項只於建構時讀取一次, 其後改動opt不影響', async function() {
+        let { opt, reads } = withCountGetter({ logDetail: false, funLog: () => {}, getToken: () => 'tok-1', timePolling: 50, onTrace: () => {} })
+        let inputs = []
+        let cli = WServBroadcastClient(genConnector((n, func, input) => {
+            inputs.push(input)
+            return Promise.resolve([])
+        }), opt)
+        made.push(cli)
+        Object.defineProperty(opt, 'getToken', { value: () => 'tok-2' })
+        assert.ok(await waitFor(() => inputs.length >= 2))
+        assert.deepStrictEqual(inputs.slice(0, 2).map((v) => v.__sysToken__), ['tok-1', 'tok-1']) //契約: 其後改動opt不影響
+        assert.deepStrictEqual(reads, { logDetail: 1, funLog: 1, getToken: 1, timePolling: 1, onTrace: 1 }) //契約: 各選項只讀取一次
+    })
+
+    it('各選項之讀取順序: 業務鍵依宣告之序, 其後為logDetail、funLog, 最後為debug', function() {
+        getOptReader.resetWarned()
+        let seq = []
+        let opt = {}
+        for (let [key, v] of Object.entries({ debug: true, funLog: () => {}, logDetail: false, onTrace: () => {}, timePolling: 60000, getToken: () => '' })) {
+            Object.defineProperty(opt, key, {
+                enumerable: true,
+                get: () => {
+                    seq.push(key)
+                    return v
+                },
+            })
+        }
+        made.push(WServBroadcastClient(genConnector(() => Promise.resolve([])), opt))
+        assert.deepStrictEqual(seq, ['getToken', 'timePolling', 'onTrace', 'logDetail', 'funLog', 'debug']) //契約: 各選項只讀取一次, 診斷輸出之設定後於業務鍵
+    })
+
+    it('opt.onTrace給了非函數或讀取即拋錯者視為未給, 照常輪詢; 只在opt.debug恰為true時提示一次', async function() {
+        let fn = 'w-serv-broadcast WServBroadcastClient'
+        let cases = [1, 'fn', {}, true].map((v) => [String(v), () => ({ onTrace: v }), 'invalid'])
+        cases.push(['存取器拋錯', () => withThrowGetter({}, 'onTrace'), 'unreadable'])
+        for (let [name, genOpt, reason] of cases) {
+            for (let debug of [true, undefined, 'true']) {
+                getOptReader.resetWarned()
+                let logs = []
+                for (let i = 0; i < 2; i++) { //連續建構兩次
+                    let cli = WServBroadcastClient(genConnector(() => Promise.resolve([])), Object.assign(genOpt(), { debug, funLog: (...args) => logs.push(args) }))
+                    made.push(cli)
+                    assert.ok(await waitFor(() => cli.nExec === 1), name) //契約: 視為未給, 不拋錯
+                }
+                let expected = [[`[${fn}] invalid opt.onTrace: must be a function, using default none`, { fn, reason, key: 'onTrace' }]]
+                assert.deepStrictEqual(logs, debug === true ? expected : [], `${name}, debug=${String(debug)}`) //契約: 同一鍵每行程只提示一次, 不含值
+            }
+        }
+    })
+
+    it('建構期間於提示回調內改寫opt, 不影響其後取用之選項', function() {
+        getOptReader.resetWarned()
+        let nLog = 0
+        let opt = {
+            debug: true,
+            logDetail: 'x', //無效, 於取用getToken之前即提示
+            funLog: () => {
+                nLog++
+                opt.getToken = 1
+            },
+            getToken: () => '',
+        }
+        made.push(WServBroadcastClient(genConnector(() => Promise.resolve([])), opt)) //契約: 各選項之值於建構開始時取定(取用改寫後之值者會拋錯)
+        assert.deepStrictEqual([nLog, opt.getToken], [1, 1]) //前提: 提示於建構期間送出, opt已被改寫
+    })
+
+    it('opt.debug為true時, 未宣告之鍵與無效之timePolling各提示一次; 未恰為true者不提示', function() {
+        let fn = 'w-serv-broadcast WServBroadcastClient'
+        for (let debug of [true, undefined, false, 'true', 1]) {
+            getOptReader.resetWarned()
+            let logs = []
+            made.push(WServBroadcastClient(genConnector(() => Promise.resolve([])), {
+                debug,
+                logDetail: false,
+                funLog: (...args) => logs.push(args),
+                getToken: () => '',
+                gettoken: () => '',
+                timePolling: 0,
+                onTrace: () => {},
+            }))
+            let expected = [
+                [`[${fn}] invalid opt.gettoken: unknown option, ignored`, { fn, reason: 'unknown', key: 'gettoken' }],
+                [`[${fn}] invalid opt.timePolling: must be an integer from 1 to 2147483647, using default 2000`, { fn, reason: 'invalid', key: 'timePolling' }],
+            ]
+            assert.deepStrictEqual(logs, debug === true ? expected : [], `debug=${String(debug)}`) //契約: 只在opt.debug恰為true時提示, 只含鍵名與種類描述
+        }
+    })
+
+    it('通訊物件之clientId為長度1至128之字串者照用; 129字、空字串與非字串者隨機產生', async function() {
+        let getInput = async (clientId) => {
+            let inputs = []
+            let conn = genConnector((n, func, input) => {
+                inputs.push(input)
+                return Promise.resolve([])
+            })
+            conn.clientId = clientId
+            made.push(WServBroadcastClient(conn))
+            assert.ok(await waitFor(() => inputs.length === 1))
+            return inputs[0]
+        }
+        for (let clientId of ['a', 'x'.repeat(128), '甲'.repeat(128), ' ']) {
+            assert.deepStrictEqual(await getInput(clientId), { clientId }) //契約: 長度1至128之字串照用(不裁切、不去空白)
+        }
+        for (let clientId of ['x'.repeat(129), '', 123, null, undefined, Object('a')]) {
+            let r = (await getInput(clientId)).clientId
+            assert.ok(typeof r === 'string' && r.length >= 1 && r.length <= 128 && r !== clientId, `實得: ${String(r).slice(0, 40)}`) //契約: 不合者視為未給而隨機產生
+        }
+    })
+
+    it('通訊物件之clientId給了而不合者, 只在opt.debug恰為true時提示一次(固定文字, 不含值); 未給與有效者不提示', async function() {
+        let fn = 'w-serv-broadcast WServBroadcastClient'
+        let expected = [[`[${fn}] invalid instWConverClient.clientId: must be a string of 1 to 128 characters, using default a random value`, { fn, reason: 'invalid', key: 'clientId' }]]
+        let run = (clientId, debug) => {
+            getOptReader.resetWarned()
+            let logs = []
+            for (let i = 0; i < 2; i++) { //連續建構兩次
+                let conn = genConnector(() => Promise.resolve([]))
+                conn.clientId = clientId
+                made.push(WServBroadcastClient(conn, { debug, funLog: (...args) => logs.push(args) }))
+            }
+            return logs
+        }
+        for (let clientId of ['user-7'.repeat(30), '', 123, Object('a')]) {
+            assert.deepStrictEqual(run(clientId, true), expected, String(clientId).slice(0, 12)) //契約: 同一鍵每行程只提示一次, 不含值
+            for (let debug of [undefined, false, 'true', 1]) {
+                assert.deepStrictEqual(run(clientId, debug), [], `debug=${String(debug)}`) //契約: 只在opt.debug恰為true時提示
+            }
+        }
+        for (let clientId of [undefined, null, 'a', 'x'.repeat(128)]) {
+            assert.deepStrictEqual(run(clientId, true), [], String(clientId).slice(0, 12)) //契約: 未給者隨機產生屬正常用法
+        }
+        getOptReader.resetWarned()
+        let calls = await captureConsole(async () => {
+            let conn = genConnector(() => Promise.resolve([]))
+            conn.clientId = 'user-7'.repeat(30)
+            made.push(WServBroadcastClient(conn, { debug: true }))
+        }, 'warn')
+        assert.deepStrictEqual(calls, [[expected[0][0]]]) //契約: 無opt.funLog時以console.warn輸出
+    })
 
     it('未給通訊物件時建構即拋錯', function() {
         checkThrow(undefined, 'instWConverClient is not an effective object') //契約: 未給
