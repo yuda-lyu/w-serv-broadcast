@@ -118,12 +118,12 @@ let genConnector = (fnRound) => {
 }
 
 
-//recordClient, 記錄前端本套件之四種事件, 回傳{ list, of, count, seq }
+//recordClient, 記錄前端本套件之五種事件, 回傳{ list, of, count, seq }
 //  error事件只記錄本套件之形狀{ msg, err }(物件), 通訊物件(如WConverhpClient)自身之字串error另記於others
 let recordClient = (cli) => {
     let list = []
     let others = []
-    for (let name of ['openOnce', 'open', 'broadcast', 'error']) {
+    for (let name of ['openOnce', 'open', 'missed', 'broadcast', 'error']) {
         cli.on(name, (...args) => {
             if (name === 'error' && (args[0] === null || typeof args[0] !== 'object')) {
                 others.push(args[0])

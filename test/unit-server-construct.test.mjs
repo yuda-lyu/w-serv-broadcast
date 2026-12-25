@@ -22,7 +22,7 @@ let checkFail = (inst, opt, msg, name) => {
     }, (err) => err.message === msg, name)
     assert.strict.equal(countTimeout(), n0, `${name}: 不留計時器`) //契約: 建構失敗時不留下計時器
     assert.strict.equal(inst.listenerCount('execute'), 0, `${name}: 不留監聽`) //契約: 建構失敗時不留下監聽
-    for (let key of ['getClients', 'getMessages', 'broadcast', 'clearBroadcast']) {
+    for (let key of ['getClients', 'hasClient', 'getMessages', 'broadcast', 'clearBroadcast']) {
         assert.strict.equal(inst[key], undefined, `${name}: 不掛載${key}`) //契約: 先驗後配
     }
 }

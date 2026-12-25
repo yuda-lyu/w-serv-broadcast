@@ -6,7 +6,8 @@ import { delay, waitFor, countTimeout, genConnector, recordClient, genBadFuns, w
 //本檔對應之契約(WServBroadcastClient之JSDoc, opt.getToken):
 //使用端可給getToken(sync或async皆可), 每次輪詢前呼叫, 其回傳之字串放於輪詢輸入之固定鍵__sysToken__(非字串取空字串);
 //getToken拋錯或reject時該輪不發出輪詢, 以{ msg: '[sys:polling] error', err }通知並轉為未連線, 下一輪恢復; 停止時getToken在途者其後不發出輪詢、不派發事件;
-//未給getToken(undefined或null)時輪詢輸入恰為{ clientId }(同現行); 給了但非可用之函數者於建構時以固定訊息拋錯(不殘留計時器、不掛載clearBroadcast)
+//未給getToken(undefined或null)時輪詢輸入恰為{ clientId, mark }; 給了但非可用之函數者於建構時以固定訊息拋錯(不殘留計時器、不掛載clearBroadcast)
+//mark為本前端所知之記號(見unit-client-missed), 本檔之通訊物件恆回空陣列而不告知記號, 故各輪皆為空字串; 取得token之時限見unit-client-token-timeout
 
 
 let KEY = '__sysToken__'
@@ -66,7 +67,7 @@ describe('client getToken', function() {
             assert.ok(inputs.length >= 3)
             inputs.slice(0, 3).forEach((v, i) => {
                 assert.strict.equal(v.func, '[sys:polling]', mode)
-                assert.deepStrictEqual(v.input, { clientId: 'cid-1', [KEY]: `tok-${i + 1}` }, `${mode} 第${i + 1}輪`) //契約: token放於固定鍵__sysToken__, 每輪重新呼叫getToken
+                assert.deepStrictEqual(v.input, { clientId: 'cid-1', mark: '', [KEY]: `tok-${i + 1}` }, `${mode} 第${i + 1}輪`) //契約: token放於固定鍵__sysToken__, 每輪重新呼叫getToken
             })
         }
     })
@@ -81,19 +82,19 @@ describe('client getToken', function() {
                 let { cli, conn, inputs } = gen({ getToken })
                 assert.ok(await waitFor(() => conn.nExec >= 1))
                 cli.clearBroadcast()
-                assert.deepStrictEqual(inputs[0].input, { clientId: 'cid-1', [KEY]: '' }, `${mode} 回傳${String(v)}`) //契約: 非字串取空字串
+                assert.deepStrictEqual(inputs[0].input, { clientId: 'cid-1', mark: '', [KEY]: '' }, `${mode} 回傳${String(v)}`) //契約: 非字串取空字串
                 assert.ok(Object.hasOwn(inputs[0].input, KEY), '欄位須存在(傳輸時undefined欄位會消失)') //契約: 固定鍵恆存在
             }
         }
     })
 
-    it('未給getToken(undefined或null)時輪詢輸入恰為{ clientId }, 不帶固定鍵', async function() {
+    it('未給getToken(undefined或null)時輪詢輸入恰為{ clientId, mark }, 不帶固定鍵', async function() {
         for (let opt of [{}, { getToken: undefined }, { getToken: null }]) {
             let { cli, conn, inputs } = gen(opt)
             assert.ok(await waitFor(() => conn.nExec >= 2))
             cli.clearBroadcast()
             inputs.forEach((v) => {
-                assert.deepStrictEqual(v.input, { clientId: 'cid-1' }, JSON.stringify(opt)) //契約: 未給getToken時同現行, 輸入恰為{ clientId }
+                assert.deepStrictEqual(v.input, { clientId: 'cid-1', mark: '' }, JSON.stringify(opt)) //契約: 未給getToken時輸入恰為{ clientId, mark }
             })
         }
     })
@@ -133,7 +134,7 @@ describe('client getToken', function() {
             //(2) 恢復: 下一輪重新取得token並連上
             failing = false
             assert.ok(await waitFor(() => rec.count('open') === 1), `${mode}: 恢復後應open`)
-            assert.deepStrictEqual(inputs[0].input, { clientId: 'cid-1', [KEY]: 'tok-ok' }, mode) //契約: 恢復後之輪帶新取得之token
+            assert.deepStrictEqual(inputs[0].input, { clientId: 'cid-1', mark: '', [KEY]: 'tok-ok' }, mode) //契約: 恢復後之輪帶新取得之token
             assert.strict.equal(rec.count('openOnce'), 1, mode)
 
             //(3) 已連線後失敗: 轉為未連線, 失敗之輪不發出輪詢
@@ -156,7 +157,7 @@ describe('client getToken', function() {
         let { cli, conn, inputs } = gen({ getToken: () => ({ then: (res) => res('tok-thenable') }) })
         assert.ok(await waitFor(() => conn.nExec >= 1))
         cli.clearBroadcast()
-        assert.deepStrictEqual(inputs[0].input, { clientId: 'cid-1', [KEY]: 'tok-thenable' }) //契約: getToken sync或async(含thenable)皆可
+        assert.deepStrictEqual(inputs[0].input, { clientId: 'cid-1', mark: '', [KEY]: 'tok-thenable' }) //契約: getToken sync或async(含thenable)皆可
     })
 
     it('execute未回傳Promise時, 給了getToken與未給者同視為輪詢失敗(不當成回應)', async function() {

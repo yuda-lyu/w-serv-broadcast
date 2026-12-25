@@ -4,7 +4,9 @@ import cloneDeep from 'lodash-es/cloneDeep.js'
 import evem from 'wsemi/src/evem.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
+import isestr from 'wsemi/src/isestr.mjs'
 import isCallbackFun from 'wsemi/src/isCallbackFun.mjs'
+import genID from 'wsemi/src/genID.mjs'
 import genPm from 'wsemi/src/genPm.mjs'
 import pmTimeout from 'wsemi/src/pmTimeout.mjs'
 import alive from 'wsemi/src/alive.mjs'
@@ -27,6 +29,18 @@ const TOKEN_LEN_MAX = 16384
 const FULL_NOTICE_PRUNES = 60
 
 
+//genQueue, 建立一個前端之佇列: id為本佇列之隨機識別, n為已取走之批數, msgs為尚未取走之訊息
+let genQueue = () => {
+    return { id: genID(), n: 0, msgs: [] }
+}
+
+
+//getMark, 佇列當下之記號(隨機識別加已取走之批數): 佇列重建或取走訊息即改變, 只作相等比較, 前端不解讀其內容
+let getMark = (q) => {
+    return `${q.id}|${q.n}`
+}
+
+
 /**
  * 伺服器端之資料控制與廣播器
  *
@@ -36,13 +50,13 @@ const FULL_NOTICE_PRUNES = 60
  * @param {Object} instWConverServer 輸入通訊服務實體物件，須為具emit、on、off函數之eventemitter3事件物件(例如wsemi之evem所建立者)，可使用例如WConverhpServer等建立；有物件而emit、on或off缺少或不是可用之函數(async generator函數亦不可)時於建構時拋錯(instWConverServer is not an EventEmitter)，且不留下任何計時器與監聽；未給或非有效物件時改以evem建立不連線之事件物件(並印出提示)，可由emit('execute', func, input, pm)手動驅動。同一事件物件只能建立一個本伺服器，重建前須先呼叫clearBroadcast
  * @param {Object} [opt={}] 輸入設定物件，預設{}，undefined與null視為未給；須為一般物件，給了類別實例、陣列、字串、函數等時於建構時拋錯(invalid opt: must be a readable object)。各選項只於建構時讀取一次，其後改動opt不影響
  * @param {Boolean} [opt.debug=false] 輸入是否提示給錯之選項，預設false。恰為true時，給了而無效致取預設之鍵與未宣告之鍵(例如拼錯鍵名)各提示一次(同一鍵每行程只提示一次)，提示只含鍵名與種類描述、不含值；有給有效之opt.funLog時交給它，否則以console.warn輸出
- * @param {Function} [opt.verifyPolling=null] 輸入輪詢之身分驗證鉤子函數(sync或async皆可)，由使用端注入，預設null：不驗證，任何能通過通訊層者皆可輪詢(風險見上方「身分驗證責任」)，並於啟動時提示一次(no verification is set…，不受opt.debug與opt.logDetail影響；有給opt.funLog時交給它，否則以console.warn輸出)。給予函數時，每次[sys:polling]於任何副作用(建立佇列、建立或刷新在線身分、取出訊息、發出clientEnter等事件)之前呼叫，傳入該次輪詢之輸入物件之複本(深複製；含clientId、前端opt.getToken放於固定鍵__sysToken__之token，及使用端自行放入之其他欄位，鉤子對它之改動不影響本套件)；回傳(或resolve，thenable亦以Promise規則吸收)嚴格true才放行，其他值(含看似為真之值，例如1、'user-1'、{})、拋錯、reject或逾時一律拒絕：以固定訊息'[sys:polling] permission denied'拒絕該次輪詢(訊息不含拒絕原因，原因只經error事件供稽核)，不建立或刷新任何狀態(已在線者之佇列亦不取出)，並發error事件(內容見回傳之說明)。鉤子須於opt.checkTimeoutMs內結算，逾時即拒絕，其後才得到之結果一律捨棄；同步執行之鉤子無法中斷，時限對其無效。clientId取自輪詢到達當下之同一份複本，驗證期間原輸入物件被他人改動(例如同一事件物件上其他execute監聽共用同一輸入)不影響檢查之值與使用之值；輪詢之回覆(含拒絕)於鉤子結算後非同步送出(未提供時為同步回覆)，故同一事件物件上於本套件之後註冊、且對[sys:polling]同步回應之監聽(例如對所有函數名皆回應invalid token之資料通道)會先結算該請求而使輪詢失敗，此類監聽須略過[sys:polling](不回應)。鉤子須自行驗證token是否有效、使用者是否存在且啟用、部署方是否授權，並檢查clientId歸屬該身分(clientId由前端自訂，須唯一，否則與他人互相取走訊息)。clientId歸屬之檢查與綁定須於鉤子最後一個await之後同步完成，隨即回傳true：檢查之後再等待者，等待期間歸屬可能已改變。鉤子回傳true後仍可能因已逾時、在線數已滿、已停止或該clientId於驗證期間已重新在線而不放行，此時沒有對應之clientEnter與clientLeave，故只靠clientLeave解除綁定者，其綁定可能一直留存，綁定紀錄須自有清理；clientLeave送達時該clientId可能已重新在線(見回傳之說明)，據以解除綁定者須先以getClients確認。鉤子只在輪詢到達時才被呼叫：前端之opt.getToken沒有時限，其永不結算時該前端不再輪詢，伺服端只見其逾時離線。clientId或token之長度不合、在線數已滿者先於鉤子被拒絕，不呼叫鉤子；clearBroadcast時在途之驗證立即結束，該次輪詢以'[sys:polling] stopped'拒絕，鉤子其後之結果捨棄，不建立任何狀態、不發任何事件。給了非函數(undefined與null除外；async generator函數亦不可)或讀取即拋錯時，於建構時拋錯(invalid opt.verifyPolling: must be a function)，不靜默放行
+ * @param {Function} [opt.verifyPolling=null] 輸入輪詢之身分驗證鉤子函數(sync或async皆可)，由使用端注入，預設null：不驗證，任何能通過通訊層者皆可輪詢(風險見上方「身分驗證責任」)，並於啟動時提示一次(no verification is set…，不受opt.debug與opt.logDetail影響；有給opt.funLog時交給它，否則以console.warn輸出)。給予函數時，每次[sys:polling]於任何副作用(建立佇列、建立或刷新在線身分、取出訊息、發出clientEnter等事件)之前呼叫，傳入該次輪詢之輸入物件之複本(深複製；含clientId、前端所知之記號mark〔字串，供本套件判斷廣播是否可能遺失，見回傳之說明，鉤子不須檢查；舊版前端不帶〕、前端opt.getToken放於固定鍵__sysToken__之token，及使用端自行放入之其他欄位，鉤子對它之改動不影響本套件)；回傳(或resolve，thenable亦以Promise規則吸收)嚴格true才放行，其他值(含看似為真之值，例如1、'user-1'、{})、拋錯、reject或逾時一律拒絕：以固定訊息'[sys:polling] permission denied'拒絕該次輪詢(訊息不含拒絕原因，原因只經error事件供稽核)，不建立或刷新任何狀態(已在線者之佇列亦不取出)，並發error事件(內容見回傳之說明)。鉤子須於opt.checkTimeoutMs內結算，逾時即拒絕，其後才得到之結果一律捨棄；同步執行之鉤子無法中斷，時限對其無效。clientId取自輪詢到達當下之同一份複本，驗證期間原輸入物件被他人改動(例如同一事件物件上其他execute監聽共用同一輸入)不影響檢查之值與使用之值；輪詢之回覆(含拒絕)於鉤子結算後非同步送出(未提供時為同步回覆)，故同一事件物件上於本套件之後註冊、且對[sys:polling]同步回應之監聽(例如對所有函數名皆回應invalid token之資料通道)會先結算該請求而使輪詢失敗，此類監聽須略過[sys:polling](不回應)。鉤子須自行驗證token是否有效、使用者是否存在且啟用、部署方是否授權，並檢查clientId歸屬該身分(clientId由前端自訂，須唯一，否則與他人互相取走訊息)。clientId歸屬之檢查與綁定須於鉤子最後一個await之後同步完成，隨即回傳true：檢查之後再等待者，等待期間歸屬可能已改變。鉤子回傳true後仍可能因已逾時、在線數已滿、已停止或該clientId於驗證期間已重新在線而不放行，此時沒有對應之clientEnter與clientLeave，故只靠clientLeave解除綁定者，其綁定可能一直留存，綁定紀錄須自有清理；clientLeave送達時該clientId可能已重新在線(見回傳之說明)，據以解除綁定者須先以hasClient確認。鉤子只在輪詢到達時才被呼叫：前端之opt.getToken失敗或逾時(見前端之opt.tokenTimeoutMs)之該輪不發出輪詢，持續如此者伺服端只見其逾時離線。clientId或token之長度不合、在線數已滿者先於鉤子被拒絕，不呼叫鉤子；clearBroadcast時在途之驗證立即結束，該次輪詢以'[sys:polling] stopped'拒絕，鉤子其後之結果捨棄，不建立任何狀態、不發任何事件。給了非函數(undefined與null除外；async generator函數亦不可)或讀取即拋錯時，於建構時拋錯(invalid opt.verifyPolling: must be a function)，不靜默放行
  * @param {Integer} [opt.checkTimeoutMs=10000] 輸入每次呼叫opt.verifyPolling之時限正整數，單位為毫秒ms，預設10000，數字字串亦可，須在1至2147483647(計時器上限)之內，無效值取預設。逾時即拒絕該次輪詢(回前端之訊息同其他拒絕)並發error事件。等待驗證之輪詢筆數不設上限(驗證中者不占opt.maxClients之名額)，每筆之輸入複本至多保留此時間，故值越大同時留存者越多，其筆數由部署方以通訊層之限流與訊息大小上限控制；大於在線逾時(固定10秒)者，已在線者可能於驗證期間離線，見回傳之說明
  * @param {Integer} [opt.maxClients=10000] 輸入同時在線之前端數上限正整數，預設10000，數字字串亦可，須在1至2147483647之內，無效值取預設。已達上限時，新的clientId以'[sys:polling] too many clients'拒絕，不建立任何狀態；已在線者不受影響，前端離線後名額即釋出。以驗證放行者計，驗證中者不占名額。被拒者不逐次通知，彙總為error事件(內容見回傳之說明)
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，預設null(未給或非函數時不組事件物件，行為、時序與效能同未提供；給了非函數或讀取即拋錯者視為未給，opt.debug為true時提示一次)，供測試與診斷以事件(而非等待毫秒)同步。於內部事件發生當下同步呼叫，e為凍結之事件物件{ type, ... }(欄位皆為原始值)；回調不帶接收者呼叫，其同步拋錯與回傳之rejection皆忽略，不影響廣播與在線偵測，回傳值不使用。type有：alive(在線偵測wsemi之alive所轉交之事件，evType為其type：'enter'或'leave'〔key為clientId，now為該事件後之在線數，早於本套件clientEnter或clientLeave之排定〕、'tick'〔每次偵測佇列，size為偵測前之數量〕、'stop'〔佇列已空而停止偵測〕，在線逾時固定10秒、偵測間隔固定50毫秒)、prune(修剪佇列之計時器〔每1秒〕每次觸發，queues為修剪後之佇列數，removed為本次移除之佇列數)、emit(本套件事件已排定於1ms後派發，name為事件名，final為是否為停止時之補發)、deliver(事件已派發而監聽器皆已呼叫完，name為事件名，final同上，ok為監聽器是否皆未拋錯)、report(本套件改以error事件或診斷輸出〔console.error或opt.funLog〕通報：src為'listener'〔監聽器拋錯，name為其事件名；監聽器拋錯而error監聽器亦拋錯時，先通知後者〔name為'error'、via為'console'〕再通知原事件之通報〔via為'event'〕〕或'error'〔本套件自發之error於無error監聽者〕，msg為其描述字串，via為'event'或'console')、stop(clearBroadcast首次呼叫完成，final為已排定補發clientLeave之客戶端數)。停止後除停止當下已在進行之那次派發與補發事件之deliver、report外不再通知；停止前已排定而於停止後被閘門丟棄之事件不通知
  * @param {Boolean} [opt.logDetail=false] 輸入診斷輸出是否還原為遮罩後之細節(供除錯)，預設false。本套件之診斷輸出(error事件無監聽者時之error、停止後或error監聽器之監聽器拋錯、建構與啟動時之提示)一律經wsemi之getDiag：預設false時只輸出固定標籤與安全摘要{ src, name, fn, reason, errType, errCode }(各則只含其有者)，不含值(err可能含token或使用者識別)；true時console輸出遮罩後之細節(憑證樣式與本實例見過之輪詢token〔輸入之__sysToken__，最近64個〕皆遮罩為***)。給了非布林值或讀取即拋錯者視為未給、取預設，opt.debug為true時提示一次
  * @param {Function} [opt.funLog=null] 輸入診斷輸出函數，格式為(label, safe, detail)=>{}，預設null。給予時診斷輸出只交給它(不寫console，logDetail不作用)，detail為遮罩後之細節；其同步拋錯與回傳之rejection皆吞下，不影響本套件；帶屬性noDetail===true者只以(label, safe)呼叫。給了非函數或讀取即拋錯者視為未給、取預設(寫console)，opt.debug為true時提示一次
- * @returns {Object} 回傳事件物件，可監聽clientEnter、clientLeave、clientChange、error事件，並保留instWConverServer原有之execute、upload、download、handler事件；另掛載broadcast、getClients、getMessages、clearBroadcast函數。本套件只處理函數名為[sys:polling]之execute，其他函數名須由應用端自行註冊execute監聽並回應，否則該請求懸置至前端逾時；本套件之execute監聽須先於「對所有函數名皆回應」之監聽註冊，否則輪詢由該監聽回應。輪詢之clientId須為長度1至128之字串，內容不限(含__proto__、constructor、含.或[]者皆為一般識別)，回覆一律為陣列；不合者拒絕該次輪詢([sys:polling] invalid clientId)，不發事件、不建立在線身分；輸入之__sysToken__為字串且長度大於16384者同樣拒絕([sys:polling] invalid token)。clientEnter與clientLeave帶(clientId, data)，data恆為{ clientId }(getClients所回傳各項之data亦同)，不含輪詢輸入之其他欄位，需要者於opt.verifyPolling內取得並自行保存；clientChange帶當前存活客戶端數量(含剛輪詢而尚未發出clientEnter者)。broadcast以呼叫當下之值(複製)廣播給當前在線之客戶端，data須可序列化(同通訊服務之規則)，否則同批廣播於輪詢時遺失。在線逾時固定10秒，傳遞為至多一次：客戶端兩次成功輪詢之間隔達10秒時視為離線並丟棄其未取走之廣播，回覆送不到(例如不可序列化之data、傳輸失敗)時同批之廣播遺失。偵測到客戶端離線(在線逾時)時，先刪除該clientId之佇列與其未取走之廣播，才發出clientLeave與clientChange(事件於其後約1ms脫勾派發)：故clientLeave發出時離線前之廣播已不在任何佇列(getMessages已無該離線前之佇列)，其後(含於clientLeave監聽內)以同一clientId輪詢者取得新的空佇列，取不到離線前之遺留廣播，離線後、重新輪詢前之廣播亦不進入舊佇列；使用端因此可於clientLeave解除clientId與身分之綁定，不致使他人其後以同一clientId取得離線者遺留之廣播。若同一clientId於偵測到離線後、clientLeave派發前(約1ms內)已重新輪詢，則getMessages所見為該次重新進入之新佇列(僅含離線後之廣播)，getClients亦已含該clientId，此時不應解除其綁定。注入opt.verifyPolling時，驗證在途而跨過離線者於放行時才取用佇列：該clientId其間未重新在線者照常放行(取得新的空佇列)；其間已重新在線者(可能已改由他人使用)以[sys:polling] permission denied拒絕並發error事件，不取用其佇列、不刷新其在線身分，前端下一輪照常輪詢。clearBroadcast停止時補發之clientLeave，發出時佇列同樣已清空(停止為終態，其後不再處理輪詢)。clearBroadcast為停止並釋放：清除本套件之計時器與在線偵測(行程可立即結束)、移除所掛之execute監聽(停止後才到之輪詢由同一事件物件上其他execute監聽回應，無其他監聽時由通訊服務立即拒絕，另有不回應[sys:polling]之監聽時懸置至前端逾時)、以[sys:polling] stopped拒絕停止當下驗證在途之輪詢(不等鉤子結算)與於同一次execute派發中先註冊之監聽內停止者，並對已送達clientEnter而尚未送達clientLeave之客戶端補發clientLeave與clientChange使進出成對；停止前已排定而尚未送達之事件不再派發，補發之後不再派發本套件之事件，惟呼叫當下那次派發之其餘監聽器仍會收到；停止後之監聽器拋錯(含補發事件之監聽器)以診斷輸出輸出(見opt.logDetail、opt.funLog)；停止後broadcast無作用、getClients回傳[]、getMessages回傳{}，可重複呼叫。getMessages回傳以clientId為鍵之一般物件(複製)。error事件之內容一律為{ msg, err }，msg為描述字串、err為原因(原始錯誤或出錯之值)：輪詢處理失敗為{ msg: '[sys:polling] error', err }；注入opt.verifyPolling時，鉤子回傳非true而拒絕為{ msg: '[sys:polling] permission denied', err }(err為鉤子之回傳值)，鉤子放行而該clientId於驗證期間已離線並重新在線而拒絕為{ msg: '[sys:polling] permission denied', err: 'clientId re-entered during verification' }，鉤子本身拋錯或reject而拒絕為{ msg: '[sys:polling] verifyPolling error', err }(err為所拋之值)，鉤子逾時而拒絕為{ msg: '[sys:polling] verifyPolling (timeout) error', err }(err為逾時錯誤，其message為timeout[毫秒數ms])，每次被拒絕各發一則；在線數已達opt.maxClients而拒絕者不逐次發出，由每秒一次之修剪彙總為{ msg: '[sys:polling] too many clients', err: { maxClients, rejected } }(rejected為上次通知後被拒之輪詢次數，兩則至少相隔60次修剪)；本套件之error於派發當下無error監聽者時改以診斷輸出輸出(預設為console.error只輸出固定標籤與安全摘要{ src, errType, errCode }，不含err之值——其可能含token或使用者識別，例如opt.verifyPolling之回傳值或所拋之值；opt.logDetail為true時輸出遮罩後之細節，opt.funLog給予時只交給它；error事件之內容仍為原值{ msg, err }、不遮罩，使用端自行輸出時須自行處理)；監聽器之同步拋錯不會使行程崩潰，改以error事件通知，內容為{ msg: 'listener of event[x] error', err }(x為事件名、err為所拋之值)；無error監聽者、停止後、或拋錯者本身為error監聽器時，該拋錯改以診斷輸出輸出(label為[w-serv-broadcast] listener of event[x] error，摘要含src為'listener'與name為事件名，不含所拋之值)，監聽器拋錯而error監聽器亦拋錯時，後者亦以診斷輸出輸出(x為error)。惟依EventEmitter規範，同一次派發中先拋錯之監聽器會中止該次派發，其後之監聽器不再被呼叫；async監聽器之reject不被攔截，須由監聽器自行處理
+ * @returns {Object} 回傳事件物件，可監聽clientEnter、clientLeave、clientChange、error事件，並保留instWConverServer原有之execute、upload、download、handler事件；另掛載broadcast、getClients、hasClient、getMessages、clearBroadcast函數。hasClient(clientId)回傳該clientId是否在線之布林(與getClients所列者一致，含剛輪詢而尚未發出clientEnter者；惟於opt.onTrace之alive〔evType為leave〕回調內佇列尚未刪除，仍為true)，不複製在線資料，成本與在線數無關；不是有效clientId之值與停止後皆回傳false，不拋錯。本套件只處理函數名為[sys:polling]之execute，其他函數名須由應用端自行註冊execute監聽並回應，否則該請求懸置至前端逾時；本套件之execute監聽須先於「對所有函數名皆回應」之監聽註冊，否則輪詢由該監聽回應。輪詢之clientId須為長度1至128之字串，內容不限(含__proto__、constructor、含.或[]者皆為一般識別)，回覆一律為陣列；不合者拒絕該次輪詢([sys:polling] invalid clientId)，不發事件、不建立在線身分；輸入之__sysToken__為字串且長度大於16384者同樣拒絕([sys:polling] invalid token)。clientEnter與clientLeave帶(clientId, data)，data恆為{ clientId }(getClients所回傳各項之data亦同)，不含輪詢輸入之其他欄位，需要者於opt.verifyPolling內取得並自行保存；clientChange帶當前存活客戶端數量(含剛輪詢而尚未發出clientEnter者)。broadcast以呼叫當下之值(複製)廣播給當前在線之客戶端，data須可序列化(同通訊服務之規則)，否則同批廣播於輪詢時遺失。在線逾時固定10秒，傳遞為至多一次：客戶端兩次成功輪詢之間隔達10秒時視為離線並丟棄其未取走之廣播，回覆送不到(例如不可序列化之data、傳輸失敗)時同批之廣播遺失。廣播可能遺失時由前端之missed事件得知：每個佇列有一個記號，佇列重建(離線逾時後重新輪詢、伺服端重啟)或取走訊息時即改變；前端每輪於輸入之鍵mark帶其所知者(未知為空字串)，不同於本次取走前之記號者即判為可能遺失，與本次取走後之記號不同或判為可能遺失者，回覆之首則為{ mode: 'mark', data: { mark, missed } }(mark為取走後之記號，missed為布林)，其餘情形回覆只含訊息；每輪皆比對，故告知之回覆遺失者於下一輪再告知。輸入之mark不是字串者(例如不帶記號之舊版前端)回覆只含訊息；前端所給之值只作相等比較，不留存、不輸出。佇列與記號在本行程之記憶體內，有多個伺服端行程時須使同一前端之輪詢固定到同一行程，否則每次換行程皆判為可能遺失。偵測到客戶端離線(在線逾時)時，先刪除該clientId之佇列與其未取走之廣播，才發出clientLeave與clientChange(事件於其後約1ms脫勾派發)：故clientLeave發出時離線前之廣播已不在任何佇列(getMessages已無該離線前之佇列)，其後(含於clientLeave監聽內)以同一clientId輪詢者取得新的空佇列，取不到離線前之遺留廣播，離線後、重新輪詢前之廣播亦不進入舊佇列；使用端因此可於clientLeave解除clientId與身分之綁定，不致使他人其後以同一clientId取得離線者遺留之廣播。若同一clientId於偵測到離線後、clientLeave派發前(約1ms內)已重新輪詢，則getMessages所見為該次重新進入之新佇列(僅含離線後之廣播)，getClients與hasClient亦已含該clientId，此時不應解除其綁定。注入opt.verifyPolling時，驗證在途而跨過離線者於放行時才取用佇列：該clientId其間未重新在線者照常放行(取得新的空佇列)；其間已重新在線者(可能已改由他人使用)以[sys:polling] permission denied拒絕並發error事件，不取用其佇列、不刷新其在線身分，前端下一輪照常輪詢。clearBroadcast停止時補發之clientLeave，發出時佇列同樣已清空(停止為終態，其後不再處理輪詢)。clearBroadcast為停止並釋放：清除本套件之計時器與在線偵測(行程可立即結束)、移除所掛之execute監聽(停止後才到之輪詢由同一事件物件上其他execute監聽回應，無其他監聽時由通訊服務立即拒絕，另有不回應[sys:polling]之監聽時懸置至前端逾時)、以[sys:polling] stopped拒絕停止當下驗證在途之輪詢(不等鉤子結算)與於同一次execute派發中先註冊之監聽內停止者，並對已送達clientEnter而尚未送達clientLeave之客戶端補發clientLeave與clientChange使進出成對；停止前已排定而尚未送達之事件不再派發，補發之後不再派發本套件之事件，惟呼叫當下那次派發之其餘監聽器仍會收到；停止後之監聽器拋錯(含補發事件之監聽器)以診斷輸出輸出(見opt.logDetail、opt.funLog)；停止後broadcast無作用、getClients回傳[]、hasClient回傳false、getMessages回傳{}，可重複呼叫。getMessages回傳以clientId為鍵之一般物件(複製)。error事件之內容一律為{ msg, err }，msg為描述字串、err為原因(原始錯誤或出錯之值)：輪詢處理失敗為{ msg: '[sys:polling] error', err }；注入opt.verifyPolling時，鉤子回傳非true而拒絕為{ msg: '[sys:polling] permission denied', err }(err為鉤子之回傳值)，鉤子放行而該clientId於驗證期間已離線並重新在線而拒絕為{ msg: '[sys:polling] permission denied', err: 'clientId re-entered during verification' }，鉤子本身拋錯或reject而拒絕為{ msg: '[sys:polling] verifyPolling error', err }(err為所拋之值)，鉤子逾時而拒絕為{ msg: '[sys:polling] verifyPolling (timeout) error', err }(err為逾時錯誤，其message為timeout[毫秒數ms])，每次被拒絕各發一則；在線數已達opt.maxClients而拒絕者不逐次發出，由每秒一次之修剪彙總為{ msg: '[sys:polling] too many clients', err: { maxClients, rejected } }(rejected為上次通知後被拒之輪詢次數，兩則至少相隔60次修剪)；本套件之error於派發當下無error監聽者時改以診斷輸出輸出(預設為console.error只輸出固定標籤與安全摘要{ src, errType, errCode }，不含err之值——其可能含token或使用者識別，例如opt.verifyPolling之回傳值或所拋之值；opt.logDetail為true時輸出遮罩後之細節，opt.funLog給予時只交給它；error事件之內容仍為原值{ msg, err }、不遮罩，使用端自行輸出時須自行處理)；監聽器之同步拋錯不會使行程崩潰，改以error事件通知，內容為{ msg: 'listener of event[x] error', err }(x為事件名、err為所拋之值)；無error監聽者、停止後、或拋錯者本身為error監聽器時，該拋錯改以診斷輸出輸出(label為[w-serv-broadcast] listener of event[x] error，摘要含src為'listener'與name為事件名，不含所拋之值)，監聽器拋錯而error監聽器亦拋錯時，後者亦以診斷輸出輸出(x為error)。惟依EventEmitter規範，同一次派發中先拋錯之監聽器會中止該次派發，其後之監聽器不再被呼叫；async監聽器之reject不被攔截，須由監聽器自行處理
  * @example
  *
  * import WConverhpServer from 'w-conver-hapi/src/WConverhpServer.mjs'
@@ -122,7 +136,7 @@ function WServBroadcastServer(instWConverServer, opt = {}) {
     //maxClients, 同時在線之前端數上限, 無效取預設
     let maxClients = rd.int('maxClients', 10000, { min: 1, max: 2147483647 }, 'an integer from 1 to 2147483647')
 
-    //broadcastMessages, 以clientId為鍵之訊息佇列
+    //broadcastMessages, 以clientId為鍵之佇列(見genQueue)
     //why 用Map: clientId為前端可控之字串, 一般物件加lodash get之路徑語意下, __proto__會改掉字典之原型而使全體廣播遺失, constructor、a.length、a[0]等會讀到非陣列
     let broadcastMessages = new Map()
 
@@ -214,9 +228,15 @@ function WServBroadcastServer(instWConverServer, opt = {}) {
             })
     }
 
-    //isFull, 該clientId為新前端而在線數已達上限; 佇列與在線身分同時建立與移除, 故以佇列數計
+    //hasClient, 該clientId是否在線(含已放行而尚未派發clientEnter者); 佇列與在線身分同時建立與移除, 故以佇列判斷(與isFull同一來源), 不複製在線資料
+    //鍵皆為已檢查之clientId, 故任何其他值皆得false而不拋錯; 停止後佇列已清空, 亦為false
+    let hasClient = (clientId) => {
+        return broadcastMessages.has(clientId)
+    }
+
+    //isFull, 該clientId為新前端而在線數已達上限, 以佇列數計
     let isFull = (clientId) => {
-        return !broadcastMessages.has(clientId) && broadcastMessages.size >= maxClients
+        return !hasClient(clientId) && broadcastMessages.size >= maxClients
     }
 
     //rejectFull, 因滿額而拒絕: 只計數, 由修剪計時器彙總通知(逐次發事件則事件數由遠端決定)
@@ -241,17 +261,36 @@ function WServBroadcastServer(instWConverServer, opt = {}) {
     }
 
     //poll, 輪詢之全部副作用(取出訊息、建立佇列、建立或刷新在線身分、回覆)皆在此; 注入verifyPolling時須於驗證放行之後才呼叫
-    //只留存clientId: 輸入之其他欄位(含token)不交給在線偵測, 不進入clientEnter、clientLeave與getClients之data
-    //不變式: 同一段在線期間沿用同一個佇列陣列, 離線時刪除、重新進入時新建, 故陣列之身分即該段在線期間之識別(供onExecute判斷驗證期間是否已重新進入); 取出訊息須就地清空, 不得換新陣列
-    let poll = (clientId, pm) => {
+    //只留存clientId: 輸入之其他欄位(含token與記號)不交給在線偵測, 不進入clientEnter、clientLeave與getClients之data
+    //不變式: 同一段在線期間沿用同一個佇列物件, 離線時刪除、重新進入時新建, 故物件之身分即該段在線期間之識別(供onExecute判斷驗證期間是否已重新進入), 不得換新物件
+    //mark為前端所知之記號(未知為空字串), 非字串者(不帶記號之前端)回覆只含訊息
+    //每輪比對、直到前端帶回正確記號為止皆告知, 不可只在佇列重建那次告知: 告知之回覆亦可能於途中遺失
+    //比對與取走須於同一段同步流程: 同一前端可能有兩筆在途(通訊物件逾時而重試), 各以處理當下之佇列為準
+    let poll = (clientId, mark, pm) => {
 
-        //polling messages, 訊息已於broadcast時複製, 取出後清空
+        //q
         let q = broadcastMessages.get(clientId)
         if (q === undefined) {
-            q = []
+            q = genQueue()
             broadcastMessages.set(clientId, q)
         }
-        let pms = q.splice(0)
+
+        //missed, 前端有所知之記號而不同於取走前者, 其廣播可能已遺失: 佇列已重建(離線逾時、伺服端重啟), 或前次取走之訊息沒有送達
+        let missed = isestr(mark) && mark !== getMark(q)
+
+        //polling messages, 訊息已於broadcast時複製, 取出後清空; 有取走者批數加一, 使該批沒有送達時由下一輪之記號得知
+        let pms = q.msgs.splice(0)
+        if (pms.length > 0) {
+            q.n++
+        }
+
+        //mark, 前端所知之記號不是取走後者(或已判為遺失)時, 以首則告知; 前端所給之值只作比較, 不留存、不輸出
+        if (typeof mark === 'string') {
+            let markNow = getMark(q)
+            if (missed || mark !== markNow) {
+                pms.unshift({ mode: 'mark', data: { mark: markNow, missed } })
+            }
+        }
 
         //trigger
         ea.trigger(clientId, { clientId })
@@ -268,7 +307,7 @@ function WServBroadcastServer(instWConverServer, opt = {}) {
     }
 
     //onExecute, 具名以供clearBroadcast移除
-    //判斷順序(先到者先回): 函數名、已停止、clientId、token長度、名額、記住token、驗證、已停止、驗證結果、是否已重新進入、名額、建立狀態並回覆
+    //判斷順序(先到者先回): 函數名、已停止、clientId、token長度、名額、記住token、讀取記號、驗證、已停止、驗證結果、是否已重新進入、名額、建立狀態並回覆
     let onExecute = function(func, input, pm) {
 
         //check, 只處理[sys:polling], 其他函數名由應用端之監聽回應
@@ -288,9 +327,9 @@ function WServBroadcastServer(instWConverServer, opt = {}) {
         // console.log(`execute: [sys:polling]`, input)
         try {
 
-            //inp, 已提供verifyPolling時取輸入之複本(深複製, 保留循環參照), clientId、token與交給鉤子者皆為同一份, 不再讀原輸入物件
+            //inp, 已提供verifyPolling時取輸入之複本(深複製, 保留循環參照), clientId、token、記號與交給鉤子者皆為同一份, 不再讀原輸入物件
             //why: 檢查之值須即使用之值; 驗證期間同一input物件(同一事件物件上各execute監聽共用)可能被其他監聽器改動, 或其屬性為getter而每次讀取不同
-            //未提供者只讀clientId與token各一次, 不複製
+            //未提供者只讀clientId、token與記號各一次, 不複製
             let inp = verifyPolling === null ? input : cloneDeep(input)
 
             //clientId, 不合者只拒絕, 不發事件(事件數不得由遠端決定)、不寫入佇列、不交給在線偵測
@@ -318,9 +357,12 @@ function WServBroadcastServer(instWConverServer, opt = {}) {
             remember(token)
             tk = token
 
+            //mark, 前端所知之記號, 不檢查其值(非字串者視同未帶); 於交出inp之前讀取
+            let mark = get(inp, 'mark')
+
             //未提供verifyPolling, 同步處理
             if (verifyPolling === null) {
-                poll(clientId, pm)
+                poll(clientId, mark, pm)
                 return
             }
 
@@ -357,7 +399,7 @@ function WServBroadcastServer(instWConverServer, opt = {}) {
                         return
                     }
 
-                    poll(clientId, pm)
+                    poll(clientId, mark, pm)
 
                 })
                 .catch((err) => {
@@ -393,15 +435,15 @@ function WServBroadcastServer(instWConverServer, opt = {}) {
             mode: 'broadcast',
             data: cloneDeep(data),
         }
-        broadcastMessages.forEach((v) => {
-            v.push(msg)
+        broadcastMessages.forEach((q) => {
+            q.msgs.push(msg)
         })
 
     }
 
-    //getMessages, 回傳一般物件(以fromEntries建立, 任意clientId皆為自有屬性), 使用cloneDeep避免外部修改內部數據
+    //getMessages, 回傳一般物件(以fromEntries建立, 任意clientId皆為自有屬性), 只含尚未取走之訊息; 使用cloneDeep避免外部修改內部數據
     let getMessages = () => {
-        return Object.fromEntries(Array.from(broadcastMessages, ([k, v]) => [k, cloneDeep(v)]))
+        return Object.fromEntries(Array.from(broadcastMessages, ([k, q]) => [k, cloneDeep(q.msgs)]))
     }
 
     //clearBroadcast, 停止並釋放, 可重複呼叫
@@ -452,6 +494,7 @@ function WServBroadcastServer(instWConverServer, opt = {}) {
 
     //save, 先指派屬性再註冊監聽、建立計時器: 指派失敗(例如不可擴充之物件)時不殘留監聽與計時器
     instWConverServer.getClients = ea.get
+    instWConverServer.hasClient = hasClient
     instWConverServer.getMessages = getMessages
     instWConverServer.broadcast = broadcast
     instWConverServer.clearBroadcast = clearBroadcast

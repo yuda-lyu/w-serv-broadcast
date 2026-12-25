@@ -83,7 +83,7 @@ describe('client construct', function() {
     })
 
     it('各選項只於建構時讀取一次, 其後改動opt不影響', async function() {
-        let { opt, reads } = withCountGetter({ logDetail: false, funLog: () => {}, getToken: () => 'tok-1', timePolling: 50, onTrace: () => {} })
+        let { opt, reads } = withCountGetter({ logDetail: false, funLog: () => {}, getToken: () => 'tok-1', tokenTimeoutMs: 5000, timePolling: 50, onTrace: () => {} })
         let inputs = []
         let cli = WServBroadcastClient(genConnector((n, func, input) => {
             inputs.push(input)
@@ -93,14 +93,14 @@ describe('client construct', function() {
         Object.defineProperty(opt, 'getToken', { value: () => 'tok-2' })
         assert.ok(await waitFor(() => inputs.length >= 2))
         assert.deepStrictEqual(inputs.slice(0, 2).map((v) => v.__sysToken__), ['tok-1', 'tok-1']) //契約: 其後改動opt不影響
-        assert.deepStrictEqual(reads, { logDetail: 1, funLog: 1, getToken: 1, timePolling: 1, onTrace: 1 }) //契約: 各選項只讀取一次
+        assert.deepStrictEqual(reads, { logDetail: 1, funLog: 1, getToken: 1, tokenTimeoutMs: 1, timePolling: 1, onTrace: 1 }) //契約: 各選項只讀取一次
     })
 
     it('各選項之讀取順序: 業務鍵依宣告之序, 其後為logDetail、funLog, 最後為debug', function() {
         getOptReader.resetWarned()
         let seq = []
         let opt = {}
-        for (let [key, v] of Object.entries({ debug: true, funLog: () => {}, logDetail: false, onTrace: () => {}, timePolling: 60000, getToken: () => '' })) {
+        for (let [key, v] of Object.entries({ debug: true, funLog: () => {}, logDetail: false, onTrace: () => {}, timePolling: 60000, tokenTimeoutMs: 5000, getToken: () => '' })) {
             Object.defineProperty(opt, key, {
                 enumerable: true,
                 get: () => {
@@ -110,7 +110,7 @@ describe('client construct', function() {
             })
         }
         made.push(WServBroadcastClient(genConnector(() => Promise.resolve([])), opt))
-        assert.deepStrictEqual(seq, ['getToken', 'timePolling', 'onTrace', 'logDetail', 'funLog', 'debug']) //契約: 各選項只讀取一次, 診斷輸出之設定後於業務鍵
+        assert.deepStrictEqual(seq, ['getToken', 'tokenTimeoutMs', 'timePolling', 'onTrace', 'logDetail', 'funLog', 'debug']) //契約: 各選項只讀取一次, 診斷輸出之設定後於業務鍵
     })
 
     it('opt.onTrace給了非函數或讀取即拋錯者視為未給, 照常輪詢; 只在opt.debug恰為true時提示一次', async function() {
@@ -148,7 +148,7 @@ describe('client construct', function() {
         assert.deepStrictEqual([nLog, opt.getToken], [1, 1]) //前提: 提示於建構期間送出, opt已被改寫
     })
 
-    it('opt.debug為true時, 未宣告之鍵與無效之timePolling各提示一次; 未恰為true者不提示', function() {
+    it('opt.debug為true時, 未宣告之鍵與無效之tokenTimeoutMs、timePolling各提示一次; 未恰為true者不提示', function() {
         let fn = 'w-serv-broadcast WServBroadcastClient'
         for (let debug of [true, undefined, false, 'true', 1]) {
             getOptReader.resetWarned()
@@ -159,11 +159,13 @@ describe('client construct', function() {
                 funLog: (...args) => logs.push(args),
                 getToken: () => '',
                 gettoken: () => '',
+                tokenTimeoutMs: 0,
                 timePolling: 0,
                 onTrace: () => {},
             }))
             let expected = [
                 [`[${fn}] invalid opt.gettoken: unknown option, ignored`, { fn, reason: 'unknown', key: 'gettoken' }],
+                [`[${fn}] invalid opt.tokenTimeoutMs: must be an integer from 1 to 2147483647, using default 10000`, { fn, reason: 'invalid', key: 'tokenTimeoutMs' }],
                 [`[${fn}] invalid opt.timePolling: must be an integer from 1 to 2147483647, using default 2000`, { fn, reason: 'invalid', key: 'timePolling' }],
             ]
             assert.deepStrictEqual(logs, debug === true ? expected : [], `debug=${String(debug)}`) //契約: 只在opt.debug恰為true時提示, 只含鍵名與種類描述
@@ -183,7 +185,7 @@ describe('client construct', function() {
             return inputs[0]
         }
         for (let clientId of ['a', 'x'.repeat(128), '甲'.repeat(128), ' ']) {
-            assert.deepStrictEqual(await getInput(clientId), { clientId }) //契約: 長度1至128之字串照用(不裁切、不去空白)
+            assert.deepStrictEqual(await getInput(clientId), { clientId, mark: '' }) //契約: 長度1至128之字串照用(不裁切、不去空白)
         }
         for (let clientId of ['x'.repeat(129), '', 123, null, undefined, Object('a')]) {
             let r = (await getInput(clientId)).clientId

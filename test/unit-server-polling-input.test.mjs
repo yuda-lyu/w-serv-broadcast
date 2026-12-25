@@ -148,11 +148,11 @@ describe('server polling input', function() {
         assert.deepStrictEqual(await pollRaw(srv, { clientId: '甲'.repeat(129) }), { reject: '[sys:polling] invalid clientId' }) //契約: 長度上限128
     })
 
-    it('未提供verifyPolling時只讀取clientId與token各一次, 不讀取其他欄位', async function() {
-        let { opt: input, reads } = withCountGetter({ clientId: 'a', __sysToken__: 'tok-1', big: 'x' })
+    it('未提供verifyPolling時只讀取clientId、token與記號各一次, 不讀取其他欄位', async function() {
+        let { opt: input, reads } = withCountGetter({ clientId: 'a', __sysToken__: 'tok-1', mark: null, big: 'x' })
         let srv = gen({ funLog: () => {} })
         assert.deepStrictEqual(await pollRaw(srv, input), { resolve: [] })
-        assert.deepStrictEqual(reads, { clientId: 1, __sysToken__: 1, big: 0 }) //契約: 未提供者不複製輸入, 其他欄位不留存
+        assert.deepStrictEqual(reads, { clientId: 1, __sysToken__: 1, mark: 1, big: 0 }) //契約: 未提供者不複製輸入, 其他欄位不留存
     })
 
     it('clientId不是非空字串時拒絕該次輪詢, 不發事件、不建立在線身分、不印log', async function() {

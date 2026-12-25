@@ -113,8 +113,8 @@ describe('api broadcast verifyPolling', function() {
             assert.ok(errs.length >= 4 && errs.every((e) => e.msg === DENIED), `伺服端應對每次被拒發error事件, 實得: ${JSON.stringify(errs.slice(0, 3))}`) //契約: 拒絕發error事件供稽核
             //鉤子收到之輸入含clientId與token(經真實傳輸後的形狀)
             let ofA = seenInputs.find((v) => v.clientId === 'cid-a')
-            assert.deepStrictEqual(ofA, { clientId: 'cid-a', [KEY]: GOOD }) //契約: 傳入輪詢之輸入(含clientId與token)
-            assert.ok(seenInputs.find((v) => v.clientId === 'cid-c') && !Object.hasOwn(seenInputs.find((v) => v.clientId === 'cid-c'), KEY), '未給getToken者之輸入不帶固定鍵') //契約: 未給getToken時輸入恰為{ clientId }
+            assert.deepStrictEqual(ofA, { clientId: 'cid-a', mark: '', [KEY]: GOOD }) //契約: 傳入輪詢之輸入(含clientId、記號與token; 首輪尚無所知之記號, 為空字串)
+            assert.ok(seenInputs.find((v) => v.clientId === 'cid-c') && !Object.hasOwn(seenInputs.find((v) => v.clientId === 'cid-c'), KEY), '未給getToken者之輸入不帶固定鍵') //契約: 未給getToken時輸入恰為{ clientId, mark }
         }
         finally {
             a.cli.clearBroadcast()

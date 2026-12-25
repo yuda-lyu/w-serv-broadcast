@@ -216,13 +216,13 @@ describe('unit server leave queue', function() {
             mock.timers.reset()
         })
 
-        it('clientLeave送達時getClients已含該clientId; 未重新輪詢者則不含', async function() {
+        it('clientLeave送達時getClients與hasClient已含該clientId; 未重新輪詢者則不含', async function() {
             for (let again of [true, false]) {
                 let srv = WServBroadcastServer(evem(), { funLog: () => {} })
                 made.push(srv)
                 let seen = []
                 srv.on('clientLeave', (clientId) => {
-                    seen.push([clientId, srv.getClients().map((v) => v.key)])
+                    seen.push([clientId, srv.getClients().map((v) => v.key), srv.hasClient(clientId)])
                 })
                 startPoll(srv, { clientId: 'a' })
                 let n = 0
@@ -235,7 +235,7 @@ describe('unit server leave queue', function() {
                     startPoll(srv, { clientId: 'a' })
                 }
                 advance(1)
-                assert.deepStrictEqual(seen, [['a', again ? ['a'] : []]]) //契約: clientLeave送達時該clientId可能已重新在線, 可由getClients確認
+                assert.deepStrictEqual(seen, [['a', again ? ['a'] : [], again]]) //契約: clientLeave送達時該clientId可能已重新在線, 可由hasClient或getClients確認
                 srv.clearBroadcast()
             }
         })

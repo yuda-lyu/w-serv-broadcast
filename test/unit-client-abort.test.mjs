@@ -4,7 +4,7 @@ import { delay, waitFor, captureConsole, genConnector, recordClient } from './to
 
 
 //本檔對應之契約(WServBroadcastClient之JSDoc, 規則帳本R10):
-//J1 本套件以execute('[sys:polling]', { clientId }, cbProgress, { signal })輪詢, signal於停止前不中止;
+//J1 本套件以execute('[sys:polling]', { clientId, mark }, cbProgress, { signal })輪詢, signal於停止前不中止;
 //J2 clearBroadcast中止停止時在途之輪詢請求(於呼叫當下即中止所交出之signal);
 //J5 停止後不派發本套件之事件(含中止所致之拒絕), 亦不以console.error輸出;
 //J6 中止只及於本實體之輪詢請求: 停止後於同一通訊物件重建之新實體不受影響

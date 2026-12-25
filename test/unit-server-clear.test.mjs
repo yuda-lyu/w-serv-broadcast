@@ -9,7 +9,7 @@ import { genTracer } from './tools/tracer.mjs'
 
 //本檔對應之契約: 伺服端clearBroadcast為停止並釋放——清除本套件之計時器與在線偵測, 使行程可立即結束;
 //對已發出clientEnter之客戶端補發clientLeave與clientChange使進出成對, 其後不再派發事件、不再處理輪詢;
-//停止後broadcast無作用、getClients回傳[]、getMessages回傳{}; 可重複呼叫
+//停止後broadcast無作用、getClients回傳[]、hasClient回傳false、getMessages回傳{}; 可重複呼叫
 //另(WServBroadcastServer之JSDoc): 停止前已排定而尚未送達之事件不再派發; 補發只對已送達clientEnter而未送達clientLeave之客戶端, data恆為{ clientId };
 //停止後之監聽器拋錯(含補發事件之監聽器)以console.error輸出; 呼叫當下那次派發之其餘監聽器仍會收到該事件;
 //於同一次execute派發中、比本套件早註冊之監聽內停止時, 本套件以固定訊息[sys:polling] stopped拒絕該次輪詢, 其他函數名仍不回應
@@ -157,13 +157,14 @@ srv.emit('execute', '[sys:polling]', { clientId: 'c1' }, pm)
         assert.deepStrictEqual(ms.slice(n), []) //契約: 停止後不再派發事件
     })
 
-    it('停止後broadcast無作用、getClients回傳[]、getMessages回傳{}', async function() {
+    it('停止後broadcast無作用、getClients回傳[]、hasClient回傳false、getMessages回傳{}', async function() {
         let srv = WServBroadcastServer(evem())
         poll(srv, 'c1')
         await delay(50)
         srv.clearBroadcast()
         srv.broadcast('x')
         assert.deepStrictEqual(srv.getClients(), []) //契約: getClients回傳[]
+        assert.strictEqual(srv.hasClient('c1'), false) //契約: hasClient回傳false
         assert.deepStrictEqual(srv.getMessages(), {}) //契約: getMessages回傳{}, broadcast無作用
     })
 
