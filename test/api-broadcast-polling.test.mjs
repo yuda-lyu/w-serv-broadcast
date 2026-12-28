@@ -197,9 +197,16 @@ describe('api broadcast polling', function() {
         let srv = await startServer()
         let cli = new WConverhpClient({ url, apiName: 'api' })
         let execute = cli.execute
+        let st = { nExec: 0, settled: false, settledAtClear: null }
         cli.execute = (...args) => {
+            st.nExec++
             let p = execute(...args)
+            let settle = () => {
+                st.settled = true
+            }
+            p.then(settle, settle)
             setTimeout(() => {
+                st.settledAtClear = st.settled
                 cli.clearBroadcast() //請求已送出、回應未到時停止
             }, 0)
             return p
@@ -208,6 +215,8 @@ describe('api broadcast polling', function() {
         let rec = recordClient(cli)
         try {
             await delay(800)
+            assert.strict.equal(st.nExec, 1, '前置: 應恰發出一次輪詢(停止後不再發出)')
+            assert.strict.equal(st.settledAtClear, false, '前置: 停止時輪詢請求應在途(已送出而尚未回覆)')
             assert.deepStrictEqual(rec.seq(), [], `停止後不應有本套件之事件, 實得: ${JSON.stringify(rec.list)}`) //契約: 停止時在途之輪詢結果不派發本套件之事件
         }
         finally {

@@ -1,8 +1,9 @@
 import assert from 'assert'
 import evem from 'wsemi/src/evem.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
+import iseobj from 'wsemi/src/iseobj.mjs'
 import WServBroadcastClient from '../src/WServBroadcastClient.mjs'
-import { waitFor, countTimeout, genConnector, recordClient, genBadFuns, genBadOpts, genOkOpts, withCountGetter, withThrowGetter, captureConsole } from './tools/helpers.mjs'
+import { waitFor, countTimeout, genConnector, recordClient, genBuses, genNoMethodBus, genBadFuns, genBadOpts, genOkOpts, withCountGetter, withThrowGetter, captureConsole } from './tools/helpers.mjs'
 import { genTracer } from './tools/tracer.mjs'
 
 
@@ -222,6 +223,74 @@ describe('client construct', function() {
             made.push(WServBroadcastClient(conn, { debug: true }))
         }, 'warn')
         assert.deepStrictEqual(calls, [[expected[0][0]]]) //契約: 無opt.funLog時以console.warn輸出
+    })
+
+    it('通訊物件之clientId讀取即拋錯者視為未給: 建構成功並以隨機值輪詢, 只讀取一次; 只在opt.debug恰為true時提示一次', async function() {
+        let fn = 'w-serv-broadcast WServBroadcastClient'
+        let expected = [[`[${fn}] invalid instWConverClient.clientId: must be a string of 1 to 128 characters, using default a random value`, { fn, reason: 'unreadable', key: 'clientId' }]]
+        let run = async (inherit, debug) => {
+            getOptReader.resetWarned()
+            let logs = []
+            let inputs = []
+            let nRead = 0
+            let conn = genConnector((n, func, input) => {
+                inputs.push(input)
+                return Promise.resolve([])
+            })
+            let target = conn
+            if (inherit) { //於原型鏈插入一層, 不改動eventemitter3之原型
+                target = Object.create(Object.getPrototypeOf(conn))
+                Object.setPrototypeOf(conn, target)
+            }
+            Object.defineProperty(target, 'clientId', {
+                enumerable: true,
+                get: () => {
+                    nRead++
+                    throw new Error('getter boom')
+                },
+            })
+            made.push(WServBroadcastClient(conn, { debug, funLog: (...args) => logs.push(args) }))
+            assert.ok(await waitFor(() => inputs.length === 1))
+            let id = inputs[0].clientId
+            assert.ok(typeof id === 'string' && id.length >= 1 && id.length <= 128, `實得: ${String(id).slice(0, 40)}`) //契約: 視為未給而隨機產生
+            assert.strict.equal(nRead, 1) //契約: 只於建構時讀取一次
+            return logs
+        }
+        for (let inherit of [false, true]) {
+            assert.deepStrictEqual(await run(inherit, true), expected) //契約: 固定文字, 不含所拋之值
+            assert.deepStrictEqual(await run(inherit, undefined), []) //契約: 只在opt.debug恰為true時提示
+        }
+    })
+
+    it('具emit、on、execute而沒有自有可列舉鍵之物件(方法在原型上之類別實例)為有效之通訊物件', async function() {
+        for (let [name, ev] of genBuses(() => Promise.resolve([{ mode: 'broadcast', data: 'x' }]))) {
+            assert.strict.equal(iseobj(ev), false, `前置: ${name}應沒有自有可列舉鍵或非一般標籤`)
+            let tr = genTracer()
+            let cli = WServBroadcastClient(ev, { timePolling: 50, onTrace: tr.onTrace })
+            made.push(cli)
+            assert.ok(cli === ev, `${name}: 應回傳同一物件`) //契約: 原樣採用傳入之物件
+            let rec = recordClient(cli)
+            await tr.wait({ type: 'deliver', name: 'broadcast' })
+            cli.clearBroadcast()
+            assert.deepStrictEqual(rec.seq().slice(0, 3), ['openOnce', 'open', 'broadcast'], name) //契約: 照常輪詢與派發
+        }
+        for (let [key, msg] of [
+            ['emit', 'instWConverClient is not an effective object'],
+            ['on', 'instWConverClient is not an effective object'],
+            ['execute', 'instWConverClient.execute is not a function'],
+        ]) {
+            checkThrow(genNoMethodBus(key), msg) //契約: 缺任一所需函數者仍於建構時拋錯
+        }
+        let cli = WServBroadcastClient(genNoMethodBus('off'), { timePolling: 60000 })
+        made.push(cli)
+        assert.strict.equal(typeof cli.clearBroadcast, 'function') //契約: 前端只需emit、on、execute, 缺off者照收(同有自有可列舉鍵者)
+    })
+
+    it('已撤銷之Proxy與帶方法之函數不為有效之通訊物件, 以固定訊息拋錯', function() {
+        let { proxy, revoke } = Proxy.revocable({}, {})
+        revoke()
+        checkThrow(proxy, 'instWConverClient is not an effective object')
+        checkThrow(Object.assign(() => {}, { emit: () => {}, on: () => {}, off: () => {}, execute: () => {} }), 'instWConverClient is not an effective object') //契約: 須為物件
     })
 
     it('未給通訊物件時建構即拋錯', function() {

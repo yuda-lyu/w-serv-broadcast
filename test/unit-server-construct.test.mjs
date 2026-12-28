@@ -1,8 +1,9 @@
 import assert from 'assert'
 import evem from 'wsemi/src/evem.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
+import iseobj from 'wsemi/src/iseobj.mjs'
 import WServBroadcastServer from '../src/WServBroadcastServer.mjs'
-import { countTimeout, captureConsole, hasCall, recordServer, pollRaw, genBadFuns, genBadOpts, genOkOpts, withCountGetter, withThrowGetter } from './tools/helpers.mjs'
+import { countTimeout, captureConsole, hasCall, recordServer, pollRaw, genBuses, genNoMethodBus, genBadFuns, genBadOpts, genOkOpts, withCountGetter, withThrowGetter } from './tools/helpers.mjs'
 import { genTracer } from './tools/tracer.mjs'
 
 
@@ -234,6 +235,79 @@ describe('server construct', function() {
             let r = await pollRaw(srv, { clientId: 'c1' })
             assert.deepStrictEqual(r, { resolve: [] }) //契約: 不連線之事件物件照常回應手動驅動之輪詢
             srv.clearBroadcast()
+        }
+    })
+
+    it('未給通訊物件而選項給錯者, 建構拋錯且不輸出改用事件物件之提示', async function() {
+        let cases = [
+            ['opt為陣列', [], 'invalid opt: must be a readable object'],
+            ['verifyPolling非函數', { verifyPolling: 123 }, 'invalid opt.verifyPolling: must be a function'],
+            ['verifyPolling讀取即拋錯', withThrowGetter({}, 'verifyPolling'), 'invalid opt.verifyPolling: must be a function'],
+        ]
+        for (let [name, opt, msg] of cases) {
+            for (let inst of [undefined, null, 'abc', {}]) {
+                let logs = await captureConsole(async () => {
+                    assert.throws(() => {
+                        made.push(WServBroadcastServer(inst, opt))
+                    }, (err) => err.message === msg, name) //契約: 給錯者拋固定訊息
+                }, 'log')
+                assert.deepStrictEqual(logs, [], name) //契約: 全部選項之檢測通過後才輸出提示(並未改用)
+            }
+            let logs = []
+            assert.throws(() => {
+                made.push(WServBroadcastServer(null, { verifyPolling: 123, funLog: (...args) => logs.push(args) }))
+            })
+            assert.deepStrictEqual(logs, []) //契約: 經opt.funLog輸出者亦同
+        }
+    })
+
+    it('未給通訊物件者, 改用事件物件之提示恰輸出一次, 晚於各選項給錯之提示, 早於未設驗證之提示', function() {
+        getOptReader.resetWarned()
+        let logs = []
+        made.push(WServBroadcastServer(null, { debug: true, maxClients: 0, onTrace: 1, funLog: (...args) => logs.push(args) }))
+        assert.deepStrictEqual(logs.map((args) => args[0].replace(/^(\[.+?\] invalid opt\.\w+|\[.+?\] no verification|instWConverServer is not an effective object).*$/, '$1')), [
+            '[w-serv-broadcast WServBroadcastServer] invalid opt.maxClients',
+            '[w-serv-broadcast WServBroadcastServer] invalid opt.onTrace',
+            'instWConverServer is not an effective object',
+            '[w-serv-broadcast] no verification',
+        ]) //契約: 全部選項之檢測通過後才輸出提示
+    })
+
+    it('具emit、on、off而沒有自有可列舉鍵之物件(方法在原型上之類別實例)為有效之通訊物件, 不改用他者', async function() {
+        for (let [name, ev] of genBuses()) {
+            assert.strict.equal(iseobj(ev), false, `前置: ${name}應沒有自有可列舉鍵或非一般標籤`)
+            let logs = []
+            let tr = genTracer()
+            let srv = WServBroadcastServer(ev, { onTrace: tr.onTrace, funLog: (...args) => logs.push(args[0]) })
+            made.push(srv)
+            assert.ok(srv === ev, `${name}: 應回傳同一物件`) //契約: 原樣採用傳入之物件
+            assert.ok(!hasCall(logs.map((v) => [v]), 'is not an effective object'), name) //契約: 有效者不提示
+            let ms = recordServer(srv)
+            assert.deepStrictEqual(await pollRaw(srv, { clientId: 'c1' }), { resolve: [] }, name) //契約: 監聽掛於傳入之物件
+            await tr.wait({ type: 'deliver', name: 'clientChange' })
+            assert.deepStrictEqual(ms, ['enter|c1', 'change|1'], name) //契約: 事件由傳入之物件派發
+            srv.clearBroadcast()
+            assert.strict.equal(ev.count('execute'), 0, name) //契約: 停止時移除所掛之監聽
+        }
+    })
+
+    it('沒有自有可列舉鍵而缺emit、on或off者, 與已撤銷之Proxy、帶方法之函數, 照未給者改用事件物件並提示', async function() {
+        let { proxy, revoke } = Proxy.revocable({}, {})
+        revoke()
+        let cases = [
+            ['缺emit', genNoMethodBus('emit')],
+            ['缺on', genNoMethodBus('on')],
+            ['缺off', genNoMethodBus('off')],
+            ['已撤銷之Proxy', proxy],
+            ['帶方法之函數', Object.assign(() => {}, { emit: () => {}, on: () => {}, off: () => {} })],
+        ]
+        for (let [name, inst] of cases) {
+            let logs = []
+            let srv = WServBroadcastServer(inst, { funLog: (...args) => logs.push(args) })
+            made.push(srv)
+            assert.ok(srv !== inst, name) //契約: 不合者改用新建之事件物件
+            assert.ok(hasCall(logs, 'instWConverServer is not an effective object'), name) //契約: 印出提示
+            assert.deepStrictEqual(await pollRaw(srv, { clientId: 'c1' }), { resolve: [] }, name)
         }
     })
 

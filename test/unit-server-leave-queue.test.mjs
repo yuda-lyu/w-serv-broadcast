@@ -2,7 +2,7 @@ import assert from 'assert'
 import { mock } from 'node:test'
 import evem from 'wsemi/src/evem.mjs'
 import WServBroadcastServer from '../src/WServBroadcastServer.mjs'
-import { delay, waitFor, pollRaw, drive, advance, startPoll } from './tools/helpers.mjs'
+import { delay, waitFor, pollRaw, drive, advance, startPoll, recordServer } from './tools/helpers.mjs'
 import { genTracer } from './tools/tracer.mjs'
 
 
@@ -238,6 +238,94 @@ describe('unit server leave queue', function() {
                 assert.deepStrictEqual(seen, [['a', again ? ['a'] : [], again]]) //契約: clientLeave送達時該clientId可能已重新在線, 可由hasClient或getClients確認
                 srv.clearBroadcast()
             }
+        })
+
+    })
+
+    describe('opt.onTrace之回調內(假時鐘)', function() {
+
+        beforeEach(function() {
+            mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] })
+        })
+
+        afterEach(function() {
+            made.forEach((srv) => {
+                srv.clearBroadcast()
+            })
+            mock.timers.reset()
+        })
+
+        //gen, 建構伺服端, 每個事件之回調內記錄各查詢函數所見(在線偵測之tick除外)並呼叫fnTrace(e, srv)
+        let gen = (fnTrace = () => {}) => {
+            let sees = []
+            let srv = WServBroadcastServer(evem(), {
+                funLog: () => {},
+                onTrace: (e) => {
+                    if (e.type === 'alive' && e.evType === 'tick') {
+                        return
+                    }
+                    sees.push({ e, clients: srv.getClients().map((v) => v.key), has: ['a', 'b'].filter(srv.hasClient), queues: Object.keys(srv.getMessages()) })
+                    fnTrace(e, srv)
+                },
+            })
+            made.push(srv)
+            return { srv, sees }
+        }
+        let isLeave = (e, key) => e.type === 'alive' && e.evType === 'leave' && e.key === key
+
+        it('各事件之回調內, getClients、hasClient與getMessages所見之在線者皆一致; leave之回調內離線者已不在其中', function() {
+            let { srv, sees } = gen()
+            startPoll(srv, { clientId: 'a' })
+            advance(3000)
+            startPoll(srv, { clientId: 'b' })
+            srv.broadcast('m1')
+            advance(11000)
+            for (let v of sees) {
+                assert.deepStrictEqual([v.has, v.queues], [v.clients, v.clients], JSON.stringify(v.e)) //契約: 狀態改完之後才通知, 各查詢函數一致
+            }
+            let leaves = sees.filter((v) => v.e.evType === 'leave').map((v) => [v.e.key, v.e.now, v.clients])
+            assert.deepStrictEqual(leaves, [['a', 1, ['b']], ['b', 0, []]]) //契約: 離線者之佇列先刪除才通知; 其他在線者不受影響
+            assert.ok(sees.some((v) => v.e.type === 'prune') && sees.some((v) => v.e.evType === 'enter') && sees.some((v) => v.e.evType === 'stop'), '前置: 各類事件皆應出現')
+        })
+
+        it('leave之回調內以同一clientId輪詢: 取得新的空佇列, 其後之廣播照常送達', function() {
+            let outs = null
+            let { srv, sees } = gen((e, srv) => {
+                if (outs === null && isLeave(e, 'a')) {
+                    outs = startPoll(srv, { clientId: 'a' })
+                }
+            })
+            let ms = recordServer(srv)
+            startPoll(srv, { clientId: 'a' })
+            srv.broadcast('old')
+            for (let i = 0; i < 11000 && !sees.some((v) => isLeave(v.e, 'a')); i++) { //上限只防懸置
+                advance(1)
+            }
+            assert.deepStrictEqual(outs, [{ resolve: [] }]) //契約: 取不到離線前之遺留廣播
+            assert.deepStrictEqual([srv.hasClient('a'), srv.getClients().map((v) => v.key), srv.getMessages()], [true, ['a'], { a: [] }]) //契約: 重新進入者之佇列不因離線之後續處理而被刪除
+            srv.broadcast('new')
+            advance(10)
+            assert.deepStrictEqual(startPoll(srv, { clientId: 'a' }), [{ resolve: [{ mode: 'broadcast', data: 'new' }] }]) //契約: 離線後之廣播照常送達
+            assert.deepStrictEqual(ms, ['enter|a', 'change|1', 'leave|a', 'change|1', 'enter|a', 'change|1']) //契約: 進出成對, 離線先於重新進入
+            assert.strictEqual(sees.filter((v) => isLeave(v.e, 'a')).length, 1) //前提: 期間只離線一次
+        })
+
+        it('leave之回調內以另一clientId輪詢: 離線者之佇列已刪除, 不占名額', function() {
+            let outs = null
+            let srv = WServBroadcastServer(evem(), {
+                funLog: () => {},
+                maxClients: 1,
+                onTrace: (e) => {
+                    if (outs === null && isLeave(e, 'a')) {
+                        outs = startPoll(srv, { clientId: 'b' })
+                    }
+                },
+            })
+            made.push(srv)
+            startPoll(srv, { clientId: 'a' })
+            advance(10100)
+            assert.deepStrictEqual(outs, [{ resolve: [] }]) //契約: 離線後名額即釋出
+            assert.deepStrictEqual([srv.hasClient('a'), srv.hasClient('b')], [false, true])
         })
 
     })

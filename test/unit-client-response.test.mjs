@@ -1,6 +1,7 @@
 import assert from 'assert'
 import WServBroadcastClient from '../src/WServBroadcastClient.mjs'
 import { delay, waitFor, genConnector, recordClient } from './tools/helpers.mjs'
+import { genTracer } from './tools/tracer.mjs'
 
 
 //本檔對應之契約(WServBroadcastClient之JSDoc): 輪詢回應須為陣列且元素皆為具字串mode之物件, 否則整包視為輪詢失敗(err為回應原值)、不發openOnce與open;
@@ -57,6 +58,47 @@ describe('client polling response', function() {
         ]
         for (let v of vs) {
             await checkInvalid(v)
+        }
+    })
+
+    it('陣列含空洞者視為不合協定: 每輪恰一次result(invalid)與一則error, err為回應原值', async function() {
+        let ok = { mode: 'broadcast', data: 'x' }
+        let cases = [
+            ['只有空洞', () => new Array(1)],
+            ['空洞在前', () => {
+                let res = []
+                res[1] = ok
+                return res
+            }],
+            ['空洞在中', () => {
+                let res = [ok]
+                res[2] = ok
+                return res
+            }],
+            ['空洞在末', () => {
+                let res = [ok]
+                res.length = 2
+                return res
+            }],
+        ]
+        for (let [name, mk] of cases) {
+            let tr = genTracer()
+            let res = mk()
+            let cli = WServBroadcastClient(genConnector(() => Promise.resolve(res)), { timePolling: 20, onTrace: tr.onTrace })
+            let rec = recordClient(cli)
+            try {
+                await tr.wait({ type: 'result', n: 3 })
+                await tr.wait({ type: 'deliver', name: 'error' }, 2)
+                let results = tr.of((e) => e.type === 'result' && e.n <= 2)
+                assert.deepStrictEqual(results.map((e) => ({ ...e })), [
+                    { type: 'result', n: 1, ok: false, reason: 'invalid' },
+                    { type: 'result', n: 2, ok: false, reason: 'invalid' },
+                ], name) //契約: 不合協定者每輪恰一次result
+                assert.ok(rec.list.length >= 2 && rec.list.every((v) => v.ev === 'error' && v.args[0].msg === '[sys:polling] error' && v.args[0].err === res), name) //契約: 整包視為輪詢失敗, err為回應原值, 合格之元素亦不派發
+            }
+            finally {
+                cli.clearBroadcast()
+            }
         }
     })
 

@@ -166,6 +166,60 @@ describe('client stop inside onTrace callback', function() {
 
     })
 
+    describe('通訊物件之execute內停止: 該輪不通知result、不派發事件', function() {
+
+        //finals, execute於停止之後之各種結束方式(前二者於計時器回呼內同步拋錯, 不經Promise)
+        let finals = [
+            ['同步拋錯', () => {
+                throw new Error('sync')
+            }],
+            ['未回傳Promise', () => undefined],
+            ['resolve合格回應', () => Promise.resolve([{ mode: 'broadcast', data: 'x' }])],
+            ['reject', () => Promise.reject(new Error('boom'))],
+        ]
+        for (let [name, final] of finals) {
+            for (let { label, withToken, asyncToken } of variants) {
+                it(`${label}, 停止後${name}: stop為最後一個通知`, async function() {
+                    let o = { cli: null }
+                    let r = gen({
+                        stopOn: () => false,
+                        withToken,
+                        asyncToken,
+                        fnRound: () => {
+                            o.cli.clearBroadcast()
+                            return final()
+                        },
+                    })
+                    o.cli = r.cli
+                    await r.tr.wait({ type: 'stop' })
+                    await settle()
+                    assert.strictEqual(r.conn.nExec, 1) //前提: 已呼叫execute, 停止發生於其內
+                    assert.deepStrictEqual(types(r.tr), ['start', 'tick', 'request', 'stop']) //契約: 停止後不再通知
+                    assert.strictEqual(r.tr.of({ type: 'stop' })[0].inflight, true) //契約: inflight為停止時有進行中之輪詢
+                    assert.deepStrictEqual(r.rec.list, []) //契約: 停止後不派發本套件之事件
+                })
+            }
+        }
+
+        it('未停止而execute同步拋錯者照常: 每輪通知一次result並發一則error, 下一輪照常發出', async function() {
+            let { conn, tr, rec } = gen({
+                stopOn: () => false,
+                timePolling: 20,
+                fnRound: (n) => {
+                    if (n === 1) {
+                        throw new Error('sync')
+                    }
+                    return Promise.resolve([])
+                },
+            })
+            await tr.wait({ type: 'deliver', name: 'open' })
+            assert.deepStrictEqual(tr.of((e) => e.type === 'result' && e.n <= 2).map((e) => [e.n, e.reason]), [[1, 'error'], [2, 'ok']]) //契約: 失敗之輪已收尾, 其後照常
+            assert.deepStrictEqual(rec.seq(), ['error', 'openOnce', 'open'])
+            assert.ok(conn.nExec >= 2)
+        })
+
+    })
+
     describe('deliver回調內停止(監聽器拋錯之派發): 通報改走診斷輸出而不發error事件', function() {
 
         it('broadcast監聽器拋錯且deliver之回調內停止: report之via為console(停止後不再發error事件), error監聽器不被呼叫', async function() {

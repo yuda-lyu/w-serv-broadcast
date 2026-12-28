@@ -242,6 +242,63 @@ let genBadFuns = () => {
 }
 
 
+//Bus, 方法皆在原型上且狀態為私有欄位之事件物件: 沒有自有可列舉鍵, 亦無listenerCount
+class Bus {
+    #ls = new Map()
+
+    on(name, fn) {
+        this.#ls.set(name, [...(this.#ls.get(name) || []), fn])
+        return this
+    }
+
+    off(name, fn) {
+        this.#ls.set(name, (this.#ls.get(name) || []).filter((v) => v !== fn))
+        return this
+    }
+
+    emit(name, ...args) {
+        let fns = this.#ls.get(name) || []
+        for (let fn of fns) {
+            fn(...args)
+        }
+        return fns.length > 0
+    }
+
+    count(name) {
+        return (this.#ls.get(name) || []).length
+    }
+}
+
+
+//BusTagged, 同Bus而自訂Symbol.toStringTag
+class BusTagged extends Bus {
+    get [Symbol.toStringTag]() {
+        return 'BusTagged'
+    }
+}
+
+
+//genBuses, 有效而沒有自有可列舉鍵之事件物件, 各項為[名稱, 值]; execute有給者另掛於其原型(前端用)
+let genBuses = (execute) => {
+    return [Bus, BusTagged].map((C) => {
+        class BusExec extends C {}
+        if (execute !== undefined) {
+            BusExec.prototype.execute = execute
+        }
+        return [C.name, new BusExec()]
+    })
+}
+
+
+//genNoMethodBus, 沒有自有可列舉鍵而其原型缺key之事件物件
+let genNoMethodBus = (key) => {
+    class BusLack extends Bus {}
+    BusLack.prototype.execute = () => Promise.resolve([])
+    BusLack.prototype[key] = undefined
+    return new BusLack()
+}
+
+
 //genBadOpts, 不是一般物件之opt, 各項為[名稱, 值]
 let genBadOpts = () => {
     class Opt {}
@@ -310,6 +367,8 @@ export {
     flush,
     drive,
     genRevoked,
+    genBuses,
+    genNoMethodBus,
     genBadFuns,
     genBadOpts,
     genOkOpts,

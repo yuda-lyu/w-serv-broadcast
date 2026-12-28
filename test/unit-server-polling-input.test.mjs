@@ -200,6 +200,87 @@ describe('server polling input', function() {
         srv.clearBroadcast()
     })
 
+    it('輪詢取得之訊息為副本: 改動它不影響其他客戶端尚未取走者與getMessages', async function() {
+        for (let verifyPolling of [undefined, () => true]) {
+            let srv = gen({ verifyPolling, funLog: () => {} })
+            let ids = ['a', 'b', 'c']
+            for (let clientId of ids) {
+                await pollRaw(srv, { clientId })
+            }
+            let u8a = new Uint8Array([1, 2, 3])
+            let loop = { name: 'loop' }
+            loop.self = loop
+            let datas = [{ count: 1, list: [{ x: 1 }] }, [1, 2], 'text', null, loop]
+            datas.forEach((data) => srv.broadcast(data))
+            srv.broadcast(u8a) //位元組值置於末則, 另以文字比較
+            let msgs = datas.map((data) => ({ mode: 'broadcast', data }))
+            let check = (res, name) => {
+                assert.deepStrictEqual(res.slice(0, -1), msgs, name) //契約: 內容為廣播當下之值, 不因先取走者改動其所得而改變
+                let b = res[res.length - 1].data
+                assert.strict.equal(`${b.constructor.name}|${b.join()}`, 'Uint8Array|1,2,3', name)
+            }
+            for (let clientId of ids) {
+                let { resolve: res } = await pollRaw(srv, { clientId })
+                check(res, clientId)
+                assert.ok(res[4].data.self === res[4].data && res[4].data !== loop) //契約: 循環參照保留於副本內
+                //改動取得之訊息
+                res[0].mode = 'changed'
+                res[0].data.count = 999
+                res[0].data.list[0].x = 999
+                res[1].data.push(3)
+                res[4].data.name = 'changed'
+                res[5].data.fill(9)
+                res.length = 0
+                let rest = srv.getMessages()
+                for (let id of ids.slice(ids.indexOf(clientId) + 1)) {
+                    check(rest[id], `${clientId}取走後之${id}`) //契約: 尚未取走者之佇列不受影響
+                }
+            }
+            assert.deepStrictEqual([datas[0], datas[1], u8a.join(), loop.name], [{ count: 1, list: [{ x: 1 }] }, [1, 2], '1,2,3', 'loop']) //契約: 廣播時之原物件不受影響
+        }
+    })
+
+    it('無法複製之值(Error、函數)為原物件, 位元組值各自獨立, 於廣播、取走、getMessages與交給驗證鉤子者皆同', async function() {
+        let inputs = []
+        let srv = gen({
+            verifyPolling: (input) => {
+                inputs.push(input)
+                return true
+            },
+            funLog: () => {},
+        })
+        for (let clientId of ['a', 'b']) {
+            await pollRaw(srv, { clientId })
+        }
+        let err = new Error('boom')
+        let fun = () => 'v'
+        let pool = Buffer.from([0, 1, 2, 3, 4])
+        let part = pool.subarray(1, 4) //只指向緩衝區之一段
+        for (let data of [err, { err }, fun, part]) {
+            srv.broadcast(data)
+        }
+        pool.fill(7) //廣播後改動原記憶體
+        let check = (res, name) => {
+            assert.ok(res[0].data === err, `${name}: 最外層之Error`) //契約: 無法複製者為原物件, 不得變成空物件
+            assert.ok(res[1].data.err === err, `${name}: 內層之Error`)
+            assert.ok(res[2].data === fun, `${name}: 函數`)
+            assert.strict.equal(`${Buffer.isBuffer(res[3].data)}|${res[3].data.join()}`, 'true|1,2,3', name) //契約: 位元組值為廣播當下之內容
+        }
+        check(srv.getMessages().a, 'getMessages')
+        srv.getMessages().a[3].data.fill(9)
+        let { resolve: ra } = await pollRaw(srv, { clientId: 'a' })
+        check(ra, 'a')
+        ra[3].data.fill(9)
+        let raw = new Uint8Array([5, 6])
+        inputs.length = 0
+        let { resolve: rb } = await pollRaw(srv, { clientId: 'b', raw, err })
+        check(rb, 'b') //契約: 改動先取走者或getMessages所得, 不影響尚未取走者
+        assert.ok(inputs[0].err === err)
+        inputs[0].raw.fill(0)
+        assert.strict.equal(raw.join(), '5,6') //契約: 交給鉤子者為複本, 改動它不影響原輸入
+        srv.clearBroadcast()
+    })
+
     it('本套件只處理[sys:polling], 其他函數名之execute不回應', async function() {
         let srv = gen()
         let r = await pollRaw(srv, {}, 50, 'foo')

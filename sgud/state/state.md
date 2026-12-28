@@ -2,38 +2,34 @@
 
 本檔記當前已開發功能之最新狀態(各功能做到哪裡、對應之規則帳本條目與測試檔、已知缺口與待辦、最近一次驗證或發布之版本),只記現況、不寫過程(過程見 `sgud/exp/experience.md`);藍圖見 `sgud/rule/rulebook.md`.
 
-- 套件版本:`package.json` 為 1.1.90(已含下列 sb1499 一批).晚於 1.1.90 之改動為下列〈本輪〉一批(可見行為改變,清單見 README〈Breaking changes〉與規則帳本第 4 節),待發布.
-- 依賴下限:wsemi `^1.9.127`(其 `alive` 以計數器維護在線數,依據見規則帳本 R17).
+- 套件版本:`package.json` 為 1.1.93.晚於 1.1.93 之改動為下列〈本輪〉一批(可見行為改變,清單見 README〈Breaking changes〉與規則帳本第 4 節).
+- 依賴:wsemi `^1.9.129`(其 `alive` 自 1.9.127 起以計數器維護在線數,依據見規則帳本 R17);測試用 w-conver-hapi `^2.1.89`.
 
-## 本輪(2026-12-25,廣播可能遺失之告知)
+## 本輪(sb1767,2026-12-28,外審發現之修正)
 
-- 內容:前端新增 `missed` 事件,於離線逾時、伺服端重建、回覆於途中遺失後發出(記號隨每輪輪詢往返,輪詢輸入多一鍵 `mark`,R18);前端取得 token 設時限 `opt.tokenTimeoutMs`(預設 10 秒,R11,L14 根除);伺服端新增 `hasClient(clientId)`(R18-8).
-- 驗證(2026-12-25,Windows、Node 26、wsemi 1.9.127、w-conver-hapi 2.1.87):全部測試檔逐檔依序執行 349 passing;獨立審查後補 3 案(已連線而伺服端由舊換新者發出一次、連續多次遺失而每次皆含廣播),共 352 案,全套於發布前執行.逐項改回之變異 41 項皆有測試轉紅;獨立審查之參考模型 2,000 個隨機序列無漏報、無誤報(單一伺服端行程).新舊版混用以前一版之源碼經真 HTTP 兩向各跑一次,照常收廣播.eslint 0.未驗:瀏覽器內之執行(`dist` 尚未重建).
-
-## 前一輪(sb1499,2026-12-24,排程第 1499 項;已含於 1.1.90)
-
-- 內容:兩端建構子之入口檢測改嚴(`opt` 本身、`verifyPolling`、`getToken`、通訊物件之方法);`logDetail`、`funLog` 給錯改取預設,`opt.debug` 時提示;伺服端新增 `checkTimeoutMs`、`maxClients`,clientId 與 token 限長,交使用端之 data 恆為 `{ clientId }`;停止當下之輪詢皆有回覆;未給 `verifyPolling` 時啟動提示;驗證期間 clientId 已離線並重新進入者拒絕(R11-9);驗證不放行時再記一次 token 使其遮罩;`onTrace` 與通訊物件之 `clientId` 給錯時 `opt.debug` 提示;選項讀取改為業務鍵在前.
-- 驗證(2026-12-24,Windows、Node 26、wsemi 1.9.125、w-conver-hapi 2.1.86):第一輪全套 277 passing、0 failing(平行、串行、另一目錄之複本各跑過),改動行機械變異 241 項,補案後剩 4 項存活,皆等價.第二輪補 25 案;手寫變異 35 項殺 34 項,存活 1 項等價.審查後 token 改隨事件帶出而不再記一次,補 1 案(共 303 案);eslint 0;全套於發布前以 wsemi 1.9.126、w-conver-hapi 2.1.87 執行.
+- 內容:輪詢交出副本(R18-11);離線者之佇列於通知 `opt.onTrace` 之前刪除(R12);於通訊物件之 `execute` 內停止後不再通知(R16);含空洞之回應陣列不合(R02);訊息與驗證用之輸入改以 wsemi `cloneData` 複製(R18-11);通訊物件之 `clientId` 讀取即拋錯者視為未給(R02);通訊物件以其方法判定、含繼承而來者(R04);改用事件物件之提示移到選項檢測之後(R14-S6);補「輪詢在途時停止」案之前置斷言.
+- 驗證(2026-12-28,Windows、Node 26、wsemi 1.9.129、w-conver-hapi 2.1.89):全套 379 passing、0 failing(新增 27 案);改動行機械變異 73 項殺 72 項,存活 1 項等價;逐項改回 10 項皆有測試轉紅;有效輸入之新舊對拍 10,756 列無差異;隨機模擬(廣播、取走、改動所得、`getMessages`)三組種子 13,455 次比對無不符,改前之版同一種子 1,578 次不符.未驗:瀏覽器內之執行.
 
 ## 功能現況
 
 | 功能 | 狀態 | 規則帳本 | 測試 |
 |---|---|---|---|
 | 伺服端廣播、佇列、在線偵測(clientEnter/clientLeave/clientChange;data 恆為 `{ clientId }`) | 完成 | R01、R03、R07、R11-4 | `unit-server-*`、`api-broadcast-polling`、`broadcast` |
-| 離線時先清該 clientId 之佇列,才發 clientLeave/clientChange(其後同 clientId 輪詢得新空佇列) | 完成 | R12、R07 | `unit-server-leave-queue`(15,假時鐘) |
+| 離線時先清該 clientId 之佇列,才通知 `opt.onTrace` 與發 clientLeave/clientChange(其後同 clientId 輪詢得新空佇列) | 完成 | R12、R07 | `unit-server-leave-queue`(18,假時鐘) |
+| 輪詢交出之訊息為副本(收到者改動不及其他 clientId 之佇列與 `getMessages()`) | 完成 | R18-11、R17-B8 | `unit-server-polling-input`(12)、`unit-server-mark`(14) |
 | 前端輪詢、openOnce/open/broadcast/error | 完成 | R01、R02、R05、R06 | `unit-client-*`、`api-broadcast-polling` |
-| 廣播可能遺失之告知:前端 `missed` 事件(記號 `mark` 隨輪詢往返;新舊版混用者照常收廣播而無此事件) | 完成 | R18、L3 | `unit-server-mark`(13)、`unit-client-missed`(10)、`unit-missed-link`(10)、`api-broadcast-missed`(3) |
+| 廣播可能遺失之告知:前端 `missed` 事件(記號 `mark` 隨輪詢往返;新舊版混用者照常收廣播而無此事件) | 完成 | R18、L3 | `unit-server-mark`(14)、`unit-client-missed`(10)、`unit-missed-link`(10)、`api-broadcast-missed`(3) |
 | 伺服端查詢是否在線 `hasClient(clientId)`(布林) | 完成 | R18-8、R17 | `unit-server-has-client`(4) |
 | 前端建構後立即輪詢一次(其後照 `timePolling` 週期;首輪前停止則不發出) | 完成 | R15、R07 | `unit-client-first-poll`(6) |
 | 停止為終態且冪等;停止後不派發;停止當下已收到之輪詢皆有回覆(`[sys:polling] stopped`) | 完成 | R01、R07 | `unit-server-clear`、`unit-client-clear`、`unit-server-verify-polling` |
-| 協定邊界雙向驗證(回應形狀;clientId 1 至 128 字;token 至多 16384 字) | 完成 | R02 | `unit-client-response`、`unit-server-polling-input`、`unit-server-verify-polling` |
-| 建構先驗後配(通訊物件之方法、`opt` 本身、給錯即拋之選項;`opt.debug` 提示) | 完成 | R04 | `unit-*-construct` |
+| 協定邊界雙向驗證(回應形狀,含空洞之陣列不合;clientId 1 至 128 字;token 至多 16384 字) | 完成 | R02 | `unit-client-response`(8)、`unit-server-polling-input`(12)、`unit-server-verify-polling`(53) |
+| 建構先驗後配(通訊物件以其方法判定、含繼承而來者;`opt` 本身、給錯即拋之選項;`opt.debug` 提示;改用事件物件之提示於選項檢測全部通過後才輸出) | 完成 | R04、R14-S6 | `unit-client-construct`(24)、`unit-server-construct`(19) |
 | 停止時中止在途之輪詢請求(opt.signal) | 完成 | R10 | `unit-client-abort*`、`api-broadcast-polling`(api client stop) |
 | error 事件 `{ msg, err }` 與監聽器拋錯隔離 | 完成 | R01 | `unit-listener-error` |
 | 輪詢之身分驗證鉤子:伺服端 `opt.verifyPolling`(時限 `opt.checkTimeoutMs`;驗證期間已重新進入者拒絕)、前端 `opt.getToken`(時限 `opt.tokenTimeoutMs`)、固定鍵 `__sysToken__` | 完成 | R11、R04、R05 | `unit-server-verify-polling`(53)、`unit-client-get-token`(12)、`unit-client-token-timeout`(9)、`api-broadcast-verify-polling`(4) |
 | 遠端能使之增加之狀態皆有上限(`opt.maxClients`、clientId 與 token 長度、遮罩清單、驗證時限;滿額之彙總通知) | 完成 | R17、R02 | `unit-server-max-clients`(18) |
 | 觀察回調 `opt.onTrace`(前端:start/tick/request/result/stop;伺服端:alive 轉交/prune/stop;兩端共用:emit/deliver/report) | 完成 | R13 | `unit-trace-client`(12)、`unit-trace-server`(9) |
-| 觀察回調內停止(`tick`/`request` 回調內停止者該輪不發出;其餘由派發閘門涵蓋) | 完成 | R16、R13、R07 | `unit-client-stop-in-trace`(18)、`unit-server-stop-in-trace`(3) |
+| 觀察回調內與通訊物件之 `execute` 內停止(`tick`/`request` 回調內停止者該輪不發出;停止後 `stop` 為最後一個通知;其餘由派發閘門涵蓋) | 完成 | R16、R13、R07 | `unit-client-stop-in-trace`(31)、`unit-server-stop-in-trace`(3) |
 | 診斷輸出經 wsemi `getDiag`(預設只輸出標籤與安全摘要、不含錯誤值;token 遮罩;`logDetail`/`funLog` 給錯取預設;未給 `verifyPolling` 之啟動提示) | 完成 | R14 | `unit-diag-output`(39)、`unit-listener-error` |
 
 ## 已知缺口(皆為刻意不修或範圍外,詳見規則帳本第 2 節)

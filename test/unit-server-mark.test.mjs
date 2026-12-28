@@ -110,6 +110,33 @@ describe('server mark', function() {
         assert.deepEqual(ask(srv, m2), []) //契約M3
     })
 
+    it('取走訊息後之複製失敗者該次輪詢被拒絕, 下一輪判為遺失', function() {
+        let nSet = 0
+        class Fragile {
+            get x() {
+                return undefined
+            }
+
+            set x(v) {
+                nSet++
+                if (nSet === 2) { //第1次為broadcast之複製, 第2次為輪詢取走時之複製
+                    throw new Error('copy boom')
+                }
+                Object.defineProperty(this, 'x', { value: v, enumerable: true, configurable: true, writable: true })
+            }
+        }
+        let srv = gen()
+        let errs = []
+        srv.on('error', (e) => errs.push(e))
+        let m0 = first(srv)
+        srv.broadcast(Object.defineProperty(new Fragile(), 'x', { value: 1, enumerable: true }))
+        assert.deepEqual(startPoll(srv, { clientId: 'a', mark: m0 }), [{ reject: '[sys:polling] error' }]) //契約: 處理失敗者以固定訊息拒絕
+        assert.equal(nSet, 2, '前置: 失敗應發生於取走時之複製')
+        let res = ask(srv, m0)
+        assert.equal(res.length, 1)
+        assert.deepEqual(res[0].data.missed, true) //契約M1: 已取走而未送達者由下一輪得知
+    })
+
     it('離線後重新進入者判為遺失(期間沒有廣播亦然), 記號為新產生者', async function() {
         mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] })
         let tr = genTracer()
