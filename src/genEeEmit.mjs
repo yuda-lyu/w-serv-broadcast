@@ -4,6 +4,22 @@ import isfun from 'wsemi/src/isfun.mjs'
 import { genDiag } from './genDiag.mjs'
 
 
+//finals, 各事件物件上已排定而尚未送達之補發(見eeEmit.final): 鍵為事件物件, 值為Map(送出該則之函數 -> 其計時器), 依排定次序
+//  由各實體共用: 同一事件物件上重建者為另一實體, 須能取得前一實體之補發; 用WeakMap, 不使事件物件留存
+const finals = new WeakMap()
+
+
+//flushFinals, 立即(同步)送出事件物件ev上尚未送達之補發, 內容、次序與次數同原排定者; 供伺服端於同一事件物件重建時, 於掛載之前呼叫
+//  why: 補發脫勾1ms, 停止後立即重建者, 使用端於重建後才掛上之監聽會收到前一實體之進出事件
+//  各則於呼叫監聽器之前即自清單移除, 故監聽器內再次呼叫者只送出其餘者, 每則恰一次
+let flushFinals = (ev) => {
+    for (let [run, t] of finals.get(ev) || []) {
+        clearTimeout(t)
+        run()
+    }
+}
+
+
 //genEeEmit, 建立本套件之事件派發函數(內部使用, 前後端共用), 為本套件派發與停止閘門之單一擁有者
 //  以timer脫勾1ms(維持既有時序)後交由wsemi之evEmitDelay派發, 監聽器之同步拋錯改以error事件通知, 不使行程崩潰
 //  why: 原以setTimeout直接包emit, 監聽器之同步拋錯於計時器回呼內即成uncaughtException而使行程崩潰(見wsemi之evEmitDelay.mjs)
@@ -22,7 +38,7 @@ import { genDiag } from './genDiag.mjs'
 //    report(src, msg, via, name): 本套件改以error事件或診斷輸出(console.error或funLog)通報: src為'listener'(監聽器拋錯, name為其事件名, msg為listener of event[x] error)或'error'(本套件自發之error於無error監聽者時改以診斷輸出, msg為其msg), via為'event'(error事件)或'console'(診斷輸出)
 //      監聽器拋錯而error監聽器亦拋錯時, 先通知error監聽器之拋錯(src為'listener', name為'error', via為'console'), 再通知原事件之通報(via為'event')
 //    停止閘門丟棄之事件(排程時或派發當下已停止)不通知: 停止後除停止時已在進行之那次派發與補發事件外不再通知
-//  回傳eeEmit(name, ...args); eeEmit.final(name, ...args)不受停止閘門約束, 僅供伺服端停止時之補發; eeEmit.withToken(token, name, ...args)同eeEmit, token為該事件內容可能含有之token
+//  回傳eeEmit(name, ...args); eeEmit.final(name, ...args)不受停止閘門約束, 僅供伺服端停止時之補發, 於同一事件物件重建時由flushFinals提前送出; eeEmit.withToken(token, name, ...args)同eeEmit, token為該事件內容可能含有之token
 //    withToken之token隨該次派發傳遞, 經診斷輸出通報時併入遮罩清單: 派發晚1ms, 其間其他輪詢之token可能已使其自genDiag之有界清單淘汰, 不可只靠該清單
 function genEeEmit(ev, opt = {}) {
 
@@ -184,9 +200,18 @@ function genEeEmit(ev, opt = {}) {
         send(funEmitOf(true, token), name, args)
     }
 
-    //final, 停止時之補發, 不受停止閘門約束
+    //final, 停止時之補發, 不受停止閘門約束; 尚未送達者記於finals, 供重建時先行送出(見flushFinals)
     eeEmit.final = (name, ...args) => {
-        evEmitDelay(ev, name, args, { tag: 'w-serv-broadcast', funEmit: funEmitFinal })
+        let sends = finals.get(ev)
+        if (sends === undefined) {
+            sends = new Map()
+            finals.set(ev, sends)
+        }
+        let run = () => {
+            sends.delete(run)
+            return funEmitFinal(name, ...args)
+        }
+        sends.set(run, evEmitDelay(ev, name, args, { tag: 'w-serv-broadcast', funEmit: run }))
         if (trace !== null) {
             trace('emit', { name, final: true })
         }
@@ -196,4 +221,5 @@ function genEeEmit(ev, opt = {}) {
 }
 
 
+export { flushFinals }
 export default genEeEmit

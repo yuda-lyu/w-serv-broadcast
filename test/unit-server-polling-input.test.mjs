@@ -142,10 +142,12 @@ describe('server polling input', function() {
         }
     })
 
-    it('clientId之長度以字串之length計(非位元組數): 128個中文字者有效, 129個拒絕', async function() {
+    it('clientId之長度以字串之length計(UTF-16碼元, 非位元組數亦非可見字數): 128個中文字或64個表情符號者有效, 各多1個者拒絕', async function() {
         let srv = gen({ funLog: () => {} })
-        assert.deepStrictEqual(await pollRaw(srv, { clientId: '甲'.repeat(128) }), { resolve: [] }) //契約: 長度1至128之字串, 不限字元種類
-        assert.deepStrictEqual(await pollRaw(srv, { clientId: '甲'.repeat(129) }), { reject: '[sys:polling] invalid clientId' }) //契約: 長度上限128
+        for (let [ch, n] of [['甲', 128], ['🚀', 64]]) { //表情符號1個為2個碼元
+            assert.deepStrictEqual(await pollRaw(srv, { clientId: ch.repeat(n) }), { resolve: [] }) //契約: 長度1至128個碼元之字串, 不限字元種類
+            assert.deepStrictEqual(await pollRaw(srv, { clientId: ch.repeat(n + 1) }), { reject: '[sys:polling] invalid clientId' }) //契約: 長度上限128個碼元
+        }
     })
 
     it('未提供verifyPolling時只讀取clientId、token與記號各一次, 不讀取其他欄位', async function() {

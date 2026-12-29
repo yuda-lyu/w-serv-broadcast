@@ -318,8 +318,7 @@ describe('server construct', function() {
         await pollRaw(s1, { clientId: 'c1' })
         await tr1.wait({ type: 'deliver', name: 'clientChange', final: false }) //c1之進入已送達
         s1.clearBroadcast()
-        await tr1.wait({ type: 'deliver', name: 'clientChange', final: true }) //舊實體之補發(clientLeave、clientChange)於停止後脫勾送達, 且與新實體共用同一事件物件, 待其送達後再重建
-        let tr2 = genTracer()
+        let tr2 = genTracer() //契約: 停止後即可重建, 不必等舊實體之補發(clientLeave、clientChange)送達(各情形見unit-server-rebuild)
         let s2 = WServBroadcastServer(ev, { onTrace: tr2.onTrace })
         let ms = recordServer(s2)
         let r = await pollRaw(s2, { clientId: 'c2' })

@@ -69,15 +69,25 @@ The clients that are online and their queues are limited as follows. A poll over
 
 | Item | Limit | Over the limit |
 | --- | --- | --- |
-| Length of `clientId` | 1 to 128 characters (fixed) | rejected with `[sys:polling] invalid clientId`, no event. The client generates a random `clientId` when the one of the communication object is not valid (reported once when `opt.debug` is `true`) |
-| Length of the token (`__sysToken__`, when it is a string) | 16384 characters (fixed) | rejected with `[sys:polling] invalid token`, no event, the hook is not called |
+| Length of `clientId` | 1 to 128 UTF-16 code units (fixed) | rejected with `[sys:polling] invalid clientId`, no event. The client generates a random `clientId` when the one of the communication object is not valid (reported once when `opt.debug` is `true`) |
+| Length of the token (`__sysToken__`, when it is a string) | 16384 UTF-16 code units (fixed) | rejected with `[sys:polling] invalid token`, no event, the hook is not called |
 | Clients online at the same time | `opt.maxClients`, an integer from 1 to 2147483647, default 10000 | a new `clientId` is rejected with `[sys:polling] too many clients`; the place is free again when a client goes offline. Only clients that passed the verification are counted |
 | Time of one `verifyPolling` call | `opt.checkTimeoutMs`, an integer (ms) from 1 to 2147483647, default 10000 | denied, see "Identity verification (polling)" |
 | Time of one `getToken` call (client) | `opt.tokenTimeoutMs`, an integer (ms) from 1 to 2147483647, default 10000 | that round of the client fails and nothing is sent, see "Identity verification (polling)" |
 
+A length is the `length` of the JavaScript string, which counts UTF-16 code units: most emoji and some rare Chinese characters count as 2 or more. A `clientId` of 64 `🚀` has the length 128 and is valid, one of 65 is not. The report of `opt.debug` says `characters` for the same length.
+
 Polls rejected because of `maxClients` are not reported one by one: the server emits one `error` event `{ msg: '[sys:polling] too many clients', err: { maxClients, rejected } }`, where `rejected` is the number of polls rejected since the last report. The first one is emitted within about 1 second, the following ones at least 60 seconds apart. An invalid `maxClients`, `checkTimeoutMs` or `tokenTimeoutMs` falls back to its default. The number of queued broadcasts per client has no limit of its own: a queue holds only the broadcasts made since the last poll of a client that is still online, and how many there are depends on your calls of `broadcast()`.
 
 **The number of polls waiting for `verifyPolling` has no limit.** They do not count for `maxClients`, and each one keeps a copy of its input for at most `checkTimeoutMs`, so a larger `checkTimeoutMs` keeps more of them at the same time. Limit how many arrive and how large they are in the transport layer (rate limit, maximum message size).
+
+## What can be broadcast
+The data given to `broadcast(data)` must be representable as JSON; binary values (`Buffer`, typed arrays, `ArrayBuffer`) can also be sent when the communication object supports them, as `w-conver-hapi` does (from its version 2.1.92 on, every kind arrives as the same kind; the server and the clients must both use it).
+
+* `undefined` arrives as `null`, also for a client in the same process.
+* The holes of an array are not kept: they become ordinary elements (`null` after JSON).
+* `broadcast()` copies the data when it is called, so changing the object afterwards does not affect what is sent. Data that cannot be copied, for example an object nested thousands of levels deep, makes `broadcast()` throw `invalid data: must be a value that can be copied`, with the original error in `cause`. Nothing of that call enters a queue, and the other broadcasts are not affected.
+* `getMessages()` returns copies too, and throws the same error when a copy fails. The queues do not change.
 
 ## Going offline (clientLeave)
 A client is detected as offline when it has not polled successfully for 10 seconds. On detecting it the server **first deletes that `clientId`'s queue and its unretrieved broadcasts, and only then emits `clientLeave` and `clientChange`** (the events are dispatched about 1 ms later). So when `clientLeave` is emitted the broadcasts made before going offline are no longer in any queue (`getMessages()` no longer has the old queue), and anyone who polls with the same `clientId` afterwards (including inside the `clientLeave` listener) gets a new, empty queue and never the broadcasts left behind before going offline; broadcasts made after going offline but before that new poll do not go into the old queue either. It is therefore safe to release the binding between a `clientId` and an identity inside `clientLeave`, provided that `hasClient(clientId)` is `false` at that moment (see the notes). Broadcasts that were not retrieved before going offline are discarded (delivery is at most once); when that client polls again, it is told so by its `missed` event.
@@ -85,6 +95,8 @@ A client is detected as offline when it has not polled successfully for 10 secon
 `hasClient(clientId)` of the server object returns whether that `clientId` is online now, as a boolean. It copies nothing, unlike `getClients()`. It is based on the same data as the count for `maxClients`, so it is already `true` before `clientEnter` is dispatched. Inside an `onTrace` callback it agrees with `getClients()` as well: in the `leave` one the client that went offline is already gone from both. It is `false` for a value that is not a valid `clientId` and after the server is stopped, and never throws.
 
 Notes: if the same `clientId` polls again within that ~1 ms between the detection and the dispatch of `clientLeave`, `getMessages()` shows the new queue of that re-entry (it only holds broadcasts made after going offline) and `hasClient(clientId)` is `true`. With `verifyPolling`, a poll may still be waiting for the hook when its client goes offline. If nobody has polled successfully with that `clientId` since, it is let through as usual and gets a new, empty queue. If the `clientId` is online again by then, it may belong to someone else, so the older poll is rejected with `[sys:polling] permission denied` even though the hook returned `true`: it takes no messages, does not extend the online time, and an `error` event `{ msg: '[sys:polling] permission denied', err: 'clientId re-entered during verification' }` is emitted. The next poll of that client is handled as usual. When the server is stopped with `clearBroadcast`, the `clientLeave` re-emitted for every client already entered is also emitted after the queues are cleared. A stopped server serves no more polls: those whose verification is pending at that moment, and one that is being dispatched while a listener stops the server, are rejected with `[sys:polling] stopped`; later ones are no longer handled by this package.
+
+After `clearBroadcast()` you can construct a new server on the same communication object right away. The `clientLeave` and `clientChange` events of the old server that are not delivered yet are emitted first, inside the constructor, in the same order and once each; only then the new server starts to work. So listeners that you add after `new WServBroadcastServer(...)` never get events of the old server, and listeners that were already there get them before the constructor returns.
 
 ## Missed broadcasts (`missed`)
 Every broadcast is delivered at most once. A client loses broadcasts when:
@@ -150,11 +162,22 @@ By default (`console.error`, hint via `console.log`, startup warning via `consol
 * `opt.logDetail: true` (both constructors): print the detail instead of the summary, `console.error(label, detail)`, where `detail` is the value after masking: credentials (URLs with account and password, `password` / `token` / `Authorization` / `Bearer` values, ...) and every token the instance has seen (`__sysToken__` of the polling inputs on the server, the results of `getToken` on the client; the most recent 64) become `***`.
 * `opt.funLog(label, safe, detail)` (both constructors): the diagnostic output goes only to this function (nothing is written to the console, `logDetail` has no effect); `detail` is the masked detail as above. A throw or a rejected promise of `funLog` is swallowed and never affects the package. A `funLog` with the property `noDetail === true` is called with `(label, safe)` only.
 * A `logDetail` that is given and not a boolean, or a `funLog` that is given and not a function (or one that throws when it is read), is treated as not given: `logDetail` is `false`, and without a `funLog` the output goes to the console. The constructor does not throw.
-* `opt.debug: true` (both constructors, default `false`; only the boolean `true` turns it on): the constructor reports every option that was given but is invalid and therefore uses its default, and every option name it does not know (for example a misspelled one), e.g. `[w-serv-broadcast WServBroadcastServer] invalid opt.logDetail: must be a boolean, using default false`. A report contains only the option name and a description, never the value, and is made once per option in a process. It goes to `opt.funLog` as `(msg, { fn, reason, key })` when a valid one is given (`reason` is `'invalid'`, `'unreadable'` or `'unknown'`), otherwise to `console.warn(msg)`.
+* `opt.debug: true` (both constructors, default `false`; only the boolean `true` turns it on): the constructor reports every option that was given but is invalid and therefore uses its default, and every option name it does not know (for example a misspelled one), e.g. `[w-serv-broadcast WServBroadcastServer] invalid opt.logDetail: must be a boolean, using default false`. A report contains only the option name and a description, never the value, and is made once per option in a process. A process makes at most 256 different reports, counted together with those of the other packages that use `wsemi`; further new ones are not reported. It goes to `opt.funLog` as `(msg, { fn, reason, key })` when a valid one is given (`reason` is `'invalid'`, `'unreadable'` or `'unknown'`), otherwise to `console.warn(msg)`.
 
 The content of the `error` **event** is not changed: it is still `{ msg, err }` with the original `err` (not masked), because the listener is your code. If you log it, do not print `err` blindly (`err` can hold the return value or the thrown value of your `verifyPolling` / `getToken`).
 
 ## Installation
+
+### Requirements
+| Environment | Version |
+| --- | --- |
+| Node.js (server and client) | 24 or later |
+| Chrome | 71 or later |
+| Edge | 79 or later |
+| Firefox | 78 or later |
+| Safari, iOS | 16.4 or later |
+
+The browser versions follow from the syntax and the built-in objects used by this package and by the parts of `wsemi` it uses; they were not tested on each of these versions. The communication object may need newer ones, see its documentation. The constructor of the client throws when `AbortController` is not available, or when `crypto.getRandomValues` is not available and the communication object has no valid `clientId` of its own.
 
 ### Using npm(ES6 module):
 ```alias
@@ -389,6 +412,12 @@ cli.on('broadcast', async (data) => {
 ```
 
 ## Breaking changes
+Changes of the version after 1.1.94.
+
+* **Constructing a server again on the same communication object emits the remaining events of the old server first.** Before, the `clientLeave` and `clientChange` events that `clearBroadcast()` emits for the clients still online arrived about 1 ms later, so listeners added right after constructing the new server got them too. Now they are emitted inside the constructor, before the new server starts to work. Listeners that were already there get the same events, but before the constructor returns. If you waited a moment between `clearBroadcast()` and the new server, you can stop doing so; if a listener that stays on the object uses the variable that holds the new server, that variable is not set yet at that moment.
+* **`broadcast()` and `getMessages()` throw one fixed error when the data cannot be copied.** Before, the original error came out, for example a `RangeError` for an object nested thousands of levels deep. Now it is an `Error` with the message `invalid data: must be a value that can be copied`, and the original one is its `cause`. If you check the class or the message of the error, check `err.cause` instead.
+* **The browser versions in the documentation are corrected.** The code is not changed: it already needed the versions listed in "Requirements", while the documentation named older ones.
+
 Changes of the version after 1.1.93.
 
 * **Each client gets its own copy of a broadcast.** Before, code in the server process that polls through the `execute` event (without a transport that serializes) got the object shared by all queues, so changing it changed what the other clients and `getMessages()` got. Now it gets a copy. If you relied on the shared object, call `broadcast()` again with the new value. Clients on the other side of a connection see no difference. Copying takes time on the server for every poll that returns messages, mostly for objects with many properties.
@@ -422,8 +451,8 @@ Changes of the version after 1.1.89.
   | `opt.getToken is not a function` | `invalid opt.getToken: must be a function` |
 * **Functions are checked when constructing.** An `emit` of the communication object that is not a function now makes the constructor throw (`instWConverServer is not an EventEmitter` / `instWConverClient is not an EventEmitter`). Async generator functions are not accepted for `emit`, `on`, `off` (server), `execute` (client), `verifyPolling` and `getToken`, because calling one only returns an iterator.
 * **`verifyPolling` has a time limit.** A call that does not settle within 10 seconds is denied; set `opt.checkTimeoutMs` to change it.
-* **New limits**: a `clientId` has 1 to 128 characters, a token has at most 16384 characters, and at most 10000 clients are online at the same time (set `opt.maxClients` to change it). See "Limits".
-* **A custom `clientId` longer than 128 characters is no longer used by the client.** The client polls with a random `clientId` instead. With `opt.debug: true` it is reported once, without the value: `[w-serv-broadcast WServBroadcastClient] invalid instWConverClient.clientId: must be a string of 1 to 128 characters, using default a random value`.
+* **New limits**: a `clientId` has 1 to 128 UTF-16 code units (the `length` of the JavaScript string), a token has at most 16384, and at most 10000 clients are online at the same time (set `opt.maxClients` to change it). See "Limits".
+* **A custom `clientId` whose length is over 128 is no longer used by the client.** The client polls with a random `clientId` instead. With `opt.debug: true` it is reported once, without the value: `[w-serv-broadcast WServBroadcastClient] invalid instWConverClient.clientId: must be a string of 1 to 128 characters, using default a random value`.
 * **A `true` of `verifyPolling` may still end without `clientEnter` and `clientLeave`.** This happens when it arrives after `checkTimeoutMs`, when `maxClients` is reached, when the server is stopped, or when the `clientId` went offline and was re-entered during the verification. If you bind a `clientId` to an identity in the hook, see "Identity verification (polling)".
 * **Polls pending when the server is stopped get an answer.** They are rejected with `[sys:polling] stopped`; before, they got no reply. This includes a poll that is being dispatched while an `execute` listener registered before this package stops the server.
 * **The server prints a warning at startup when `verifyPolling` is not given.** Polls are still let through as before. See "Diagnostic output".

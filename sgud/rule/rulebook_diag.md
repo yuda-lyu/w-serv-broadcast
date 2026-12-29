@@ -31,18 +31,18 @@
 
 | # | 站點 | 路徑 | 判準 |
 |---|---|---|---|
-| S1 | 原 `genEeEmit.mjs:49` `report` | 本套件自發 error 且無 error 監聽者(伺服端 `failPoll`/`verifyPolling` 拒絕與拋錯/輪詢處理失敗;前端 `failPolling`) | 屬實,已套(`report(...,'error')`,`genEeEmit.mjs:105`) |
-| S2 | 原 `genEeEmit.mjs:60-66` | 停止後之監聽器拋錯(含補發事件) | 屬實,已套(`reportListener`,`:70`) |
+| S1 | 原 `genEeEmit.mjs:65` `report` | 本套件自發 error 且無 error 監聽者(伺服端 `failPoll`/`verifyPolling` 拒絕與拋錯/輪詢處理失敗;前端 `failPolling`) | 屬實,已套(`report(...,'error')`,`genEeEmit.mjs:121`) |
+| S2 | 原 `genEeEmit.mjs:76-82` | 停止後之監聽器拋錯(含補發事件) | 屬實,已套(`reportListener`,`:86`) |
 | S3 | wsemi `evEmit.mjs:96`(經 `evEmitDelay`) | 監聽器拋錯且無 error 監聽者(停止前) | 屬實(wsemi 輸出原值),已套:funEmit 攔截(`:70`) |
 | S4 | wsemi `evEmit.mjs:96`(`name==='error'`) | error 監聽器自身拋錯 | 屬實,已套(同 S3) |
 | S5 | wsemi `evEmit.mjs:101` | 通報時 error 監聽器亦拋錯(輸出兩個原值) | 屬實,已套(`:82`) |
-| S6 | `WServBroadcastServer.mjs:149-151` | 建構提示(固定字串,無外來值):已改用 evem 建立之事件物件 | **不屬實**(無值外洩);仍改經 `diag`(預設輸出不變,使 `funLog` 取得全部診斷輸出).於各選項皆檢測完後才輸出,次序為選項之提示(S12)→ 本則 → 啟動提示(S11);選項給錯而建構拋錯者不輸出(2026-12-28) |
+| S6 | `WServBroadcastServer.mjs:161-163` | 建構提示(固定字串,無外來值):已改用 evem 建立之事件物件 | **不屬實**(無值外洩);仍改經 `diag`(預設輸出不變,使 `funLog` 取得全部診斷輸出).於各選項皆檢測完後才輸出,次序為選項之提示(S12)→ 本則 → 啟動提示(S11);選項給錯而建構拋錯者不輸出(2026-12-28) |
 | S7 | 前端 `src` | 無 `console.*` | 不適用 |
 | S8 | README、JSDoc 範例、`scl.mjs`、`srv.mjs`、`web.html`、`test/**` 之 `console.log` | 使用端範例碼/測試輔助,非套件輸出 | 不改;README 加註 error 事件內容不遮罩 |
 | S9 | 套件外:通訊物件(w-conver-hapi)自身之輸出 | 本套件不控 | 範圍外 |
 | S10 | 依賴 wsemi `alive.mjs:218` `console.log('trigger need key')` | 固定字串,無值;只在 key 非有效字串時,本套件於 `ea.trigger` 之前已拒絕非字串/空 clientId(R02) | 不屬實(無值且不可達) |
-| S11 | `WServBroadcastServer.mjs:541-543` | 啟動提示:未給 `verifyPolling`(含拼錯鍵名)時,於建構之全部步驟完成後恰輸出一則,label 為 `[w-serv-broadcast] no verification is set, anyone who can connect can use this service; set opt.verifyPolling to require it`,摘要 `{ fn: 'w-serv-broadcast', reason: 'noVerifyPolling' }`,預設走 `console.warn`;不受 `opt.debug`、`opt.logDetail` 影響,行為仍為放行(D4) | 固定字串、無外來值;已套(2026-12-24).摘要鍵名同 `getOptReader` 交給 funLog 者,使用端可用同一個鍵篩選 |
-| S12 | `opt.debug` 之提示(wsemi `getOptReader` 自行輸出) | 只含鍵名與種類描述,不含值;有有效之 `funLog` 時交給它,否則 `console.warn`;同一鍵每行程只提示一次 | 不經 `diag`(由 wsemi 擁有);本套件只宣告 `OPT_KEYS` |
+| S11 | `WServBroadcastServer.mjs:557-559` | 啟動提示:未給 `verifyPolling`(含拼錯鍵名)時,於建構之全部步驟完成後恰輸出一則,label 為 `[w-serv-broadcast] no verification is set, anyone who can connect can use this service; set opt.verifyPolling to require it`,摘要 `{ fn: 'w-serv-broadcast', reason: 'noVerifyPolling' }`,預設走 `console.warn`;不受 `opt.debug`、`opt.logDetail` 影響,行為仍為放行(D4) | 固定字串、無外來值;已套(2026-12-24).摘要鍵名同 `getOptReader` 交給 funLog 者,使用端可用同一個鍵篩選 |
+| S12 | `opt.debug` 之提示(wsemi `getOptReader` 自行輸出) | 只含鍵名與種類描述,不含值;有有效之 `funLog` 時交給它,否則 `console.warn`;同一鍵每行程只提示一次,每行程合計至多 256 種(wsemi `_numOpt.mjs` 之 `WARNED_MAX`,同行程各套件共用),滿後之新種類不提示 | 不經 `diag`(由 wsemi 擁有);本套件只宣告 `OPT_KEYS`.刻意不套:傳 `ropt.warned` 使本套件自有一份去重表(2026-12-30,bc1871;全部自有套件同一裁定),只於 README、JSDoc 載明 |
 
 - 不涵蓋(待裁示,見報告):①`error` **事件**之 `err`(使用端監聽者取得之內容)是否依 D3 經 `diag.err` 遮罩——本輪不改(會改變 `err` 身分,既有契約與測試釘選原值);②wsemi `evEmit` 提供診斷輸出注入點(`funReport`/`diag`)後,本套件之攔截可移除(`genEeEmit.mjs:funEmitOf`),本輪不動 wsemi,列入報告待裁示,由主控決定是否對 wsemi 提建議.
 - 測試:`test/unit-diag-output.test.mjs`(40 案)、`test/unit-listener-error.test.mjs`(2 案斷言由 wsemi 字樣改為本套件標籤).變異 13 項見報告.
@@ -59,7 +59,9 @@
 | `test/unit-client-response.test.mjs` | unit | R02(含空洞之陣列)、R06 | 8 |
 | `test/unit-client-clear.test.mjs` | unit | R01、R07 | 9 |
 | `test/unit-server-construct.test.mjs` | unit | R04(含 opt 本身、opt.debug、讀取順序、通訊物件之判定)、R14-S6(提示之次序)、R13-1(onTrace 給錯之提示)、R08(重建) | 19 |
-| `test/unit-server-polling-input.test.mjs` | unit | R02(clientId 長度)、R03、R09、R11-3(未注入者不讀其他欄位)、R11-4(data 只含 clientId)、R18-11(交出者為副本) | 11 |
+| `test/unit-server-polling-input.test.mjs` | unit | R02(clientId 長度)、R03、R09、R11-3(未注入者不讀其他欄位)、R11-4(data 只含 clientId)、R18-11(交出者為副本) | 12 |
+| `test/unit-server-rebuild.test.mjs` | unit | R08(停止後立即重建:補發先於掛載送出、先掛者恰一次、已送達者不重送、補發監聽內重建、先行送出途中又建構、選項給錯、監聽器拋錯、只及同一事件物件) | 8 |
+| `test/unit-server-data.test.mjs` | unit | R18-12(`broadcast`、`getMessages` 複製失敗;停止後;驗證用之輸入;`undefined` 與空洞) | 6 |
 | `test/unit-server-clear.test.mjs` | unit | R01、R07(含驗證在途之停止) | 17 |
 | `test/unit-server-max-clients.test.mjs` | unit(假時鐘) | R17(名額、彙總通知)、R16(prune 回調內停止) | 18 |
 | `test/unit-listener-error.test.mjs` | unit | R01(拋錯隔離、error 形狀、Q2) | 17 |

@@ -185,10 +185,10 @@ describe('client construct', function() {
             assert.ok(await waitFor(() => inputs.length === 1))
             return inputs[0]
         }
-        for (let clientId of ['a', 'x'.repeat(128), '甲'.repeat(128), ' ']) {
-            assert.deepStrictEqual(await getInput(clientId), { clientId, mark: '' }) //契約: 長度1至128之字串照用(不裁切、不去空白)
+        for (let clientId of ['a', 'x'.repeat(128), '甲'.repeat(128), '🚀'.repeat(64), ' ']) {
+            assert.deepStrictEqual(await getInput(clientId), { clientId, mark: '' }) //契約: 長度1至128(UTF-16碼元)之字串照用(不裁切、不去空白)
         }
-        for (let clientId of ['x'.repeat(129), '', 123, null, undefined, Object('a')]) {
+        for (let clientId of ['x'.repeat(129), '🚀'.repeat(65), '', 123, null, undefined, Object('a')]) {
             let r = (await getInput(clientId)).clientId
             assert.ok(typeof r === 'string' && r.length >= 1 && r.length <= 128 && r !== clientId, `實得: ${String(r).slice(0, 40)}`) //契約: 不合者視為未給而隨機產生
         }
@@ -207,7 +207,7 @@ describe('client construct', function() {
             }
             return logs
         }
-        for (let clientId of ['user-7'.repeat(30), '', 123, Object('a')]) {
+        for (let clientId of ['user-7'.repeat(30), '🚀'.repeat(65), '', 123, Object('a')]) {
             assert.deepStrictEqual(run(clientId, true), expected, String(clientId).slice(0, 12)) //契約: 同一鍵每行程只提示一次, 不含值
             for (let debug of [undefined, false, 'true', 1]) {
                 assert.deepStrictEqual(run(clientId, debug), [], `debug=${String(debug)}`) //契約: 只在opt.debug恰為true時提示

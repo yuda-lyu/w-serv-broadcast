@@ -5,7 +5,7 @@ import isestr from 'wsemi/src/isestr.mjs'
 const CLIENT_ID_MAX = 128
 
 
-//checkClientId, 是否為有效之clientId: 原始字串且長度為1至128(以length計); 不裁切、不去空白、不限字元種類
+//checkClientId, 是否為有效之clientId: 原始字串且長度為1至128(以length計, 即UTF-16碼元數, 故一個表情符號多計為2以上); 不裁切、不去空白、不限字元種類
 //  兩端共用: 伺服端不合者拒絕該次輪詢, 前端之通訊物件之clientId不合者視為未給而隨機產生
 function checkClientId(v) {
     return isestr(v) && v.length <= CLIENT_ID_MAX

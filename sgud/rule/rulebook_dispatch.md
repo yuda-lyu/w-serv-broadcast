@@ -4,9 +4,9 @@
 
 ### R01 派發之單一擁有者與停止閘門
 
-- 規則:本套件之事件一律經 `Ge` 派發(脫勾 1ms、監聽器拋錯隔離、error 為 `{msg,err}`);停止後(含停止前已排定、停止時在途之輪詢結果)不再派發本套件之事件,於派發當下判斷;唯伺服端停止時之補發(clientLeave/clientChange)走 `eeEmit.final`;停止後之監聽器拋錯通報(含補發事件之監聽器)一律改為診斷輸出(原 console.error,2026-10-31 起經 wsemi `getDiag`,預設只輸出標籤與安全摘要,見 R14);本套件自發之 error 於派發當下無 error 監聽者時同.
+- 規則:本套件之事件一律經 `Ge` 派發(脫勾 1ms、監聽器拋錯隔離、error 為 `{msg,err}`);停止後(含停止前已排定、停止時在途之輪詢結果)不再派發本套件之事件,於派發當下判斷;唯伺服端停止時之補發(clientLeave/clientChange)走 `eeEmit.final`,同一事件物件重建時由 `flushFinals` 提前同步送出(R08);停止後之監聽器拋錯通報(含補發事件之監聽器)一律改為診斷輸出(原 console.error,2026-10-31 起經 wsemi `getDiag`,預設只輸出標籤與安全摘要,見 R14);本套件自發之 error 於派發當下無 error 監聽者時同.
 - 盤點:`grep -n "eeEmit(\|eeEmit.final(\|eeEmit.withToken(\|ev.emit(" src/*.mjs`
-- 站點:經 eeEmit——`Cl:190`(error,唯一出口,failPolling 內)、`:332` openOnce、`:337` open、`:343` missed(R18)、`:350` broadcast;`Sv:190` clientEnter、`:199` clientLeave、`:201` clientChange、`:273` error(滿額之彙總,R17)、`:321` error(failPoll)、`:399` error(拒絕,R11)、`:407` error(驗證期間已重新進入,R11)、`:430` error(放行後回覆再失敗之保底,R11);補發 `Sv:499`、`:500`(final);原生 emit 只在 `Ge:82`、`:125`(唯一擁有者).停止判斷:`Ge:72`、`:102`、`:165`;前端在途結果早退 `Cl:309`、`:359`(含中止所致之拒絕,R10)、`Cl:261`(getToken 期間停止,R11)、`Cl:244`、`:295`(觀察回調內停止,R16);伺服端 `Sv:335`(已停止者,R07)、`:392`、`:423`(驗證結算後,R11).全部已套.(2026-12-25 後之行號.)
+- 站點:經 eeEmit——`Cl:190`(error,唯一出口,failPolling 內)、`:332` openOnce、`:337` open、`:343` missed(R18)、`:350` broadcast;`Sv:202` clientEnter、`:211` clientLeave、`:213` clientChange、`:285` error(滿額之彙總,R17)、`:333` error(failPoll)、`:411` error(拒絕,R11)、`:419` error(驗證期間已重新進入,R11)、`:442` error(放行後回覆再失敗之保底,R11);補發 `Sv:512`、`:513`(final);原生 emit 只在 `Ge:98`、`:141`(唯一擁有者).停止判斷:`Ge:88`、`:118`、`:181`;前端在途結果早退 `Cl:309`、`:359`(含中止所致之拒絕,R10)、`Cl:261`(getToken 期間停止,R11)、`Cl:244`、`:295`(觀察回調內停止,R16);伺服端 `Sv:347`(已停止者,R07)、`:404`、`:435`(驗證結算後,R11).全部已套.(2026-12-25 後之行號.)
 - 範圍限制(刻意):通訊物件自身之事件不在本規則內(其他呼叫之 error 於停止後照常);本套件輪詢之請求、重試與其 error 由 R10 中止(通訊物件須支援 opt.signal,不支援者見 L1);呼叫當下那次派發之其餘監聽器仍會收到(含於通訊物件之 error 監聽器內停止者;與 DOM 相同,不包裝監聽器).(原載「通訊物件自身之事件與重試不在本規則內(裁決 Q8)」,2026-10-13 依 w-conver-hapi 2.1.8 之 opt.signal 改寫.)
 - 生態約定與刻意不套(使用者裁示,2026-10-13 審計後;2026-11-22 自自動記憶提取):共用 w-conver-hapi 事件物件上之 `'error'` 事件,生態內約定形狀為純物件 `{ msg, err }`——`msg` 為人可讀字串(沿用舊字串文字),`err` 為原錯誤或造成錯誤之值(無則 null),可帶額外脈絡欄位;不用 Error 實例(其 `String()` 與 `instanceof` 之優勢使用端皆未用,且會連帶改 w-sync-webdata).wsemi 監聽器拋錯通報之形狀 `{ fun, name, msg, args }` 其 `msg` 為所拋之 Error,故須轉為 `{ msg: 'listener of event[<name>] error', err }`(本套件於 `src/genEeEmit.mjs` 之 `reportListener`).起因:修前同一事件物件並存四種形狀(字串、`{msg,err}`、原值、wsemi 通報),使用端多只 `console.log(err)` 或轉送,故無正式程式因而壞.現況:只有 w-sync-webdata 與本套件採 `{ msg, err }`(2026-11-22 核對:w-conver-hapi 之 `WConverhpClient.mjs`、`WConverhpServer.mjs` 仍發字串).**刻意不套**:推廣至 w-conver-hapi、w-serv-webdata、w-serv-hapi,及把監聽器通報之轉換收進 wsemi 單一 helper——使用者裁示暫緩,日後由 agent 跨全部套件統一設計;未經要求不再提議,`genEeEmit` 維持現狀(本條與 R14 之診斷輸出為兩事).
 - 測試:`test/unit-client-clear.test.mjs`、`test/unit-server-clear.test.mjs`(新增各案)、`test/unit-listener-error.test.mjs`(拋錯隔離、Q2)、`test/api-broadcast-polling.test.mjs`(在途停止).
@@ -22,19 +22,26 @@
 
 - 規則:clearBroadcast 可重複呼叫、可於監聽器內呼叫;伺服端停止後不處理輪詢,停止當下已收到者皆有回覆——驗證在途者立即以 `[sys:polling] stopped` 拒絕(不等鉤子,時限計時器一併清除),於同一次 execute 派發中、比本套件早註冊之監聽內停止者亦同;停止後才到者因監聽已移除而不由本套件回應(L8).broadcast 無作用、getClients 回 `[]`、hasClient 回 `false`、getMessages 回 `{}`;補發以「已送達使用端之 clientEnter 且尚未送達 clientLeave」為準,data 恆為 `{ clientId }`.
 - 盤點:`grep -n "clearBroadcast\|if (cleared)" src/*.mjs`
-- 站點:前端 `Cl:159-181`(冪等 `:160-162`、首輪計時器 `:164`〔R15〕、中止 `:170`、結束取得 token 之等待 `:173-175`〔R11〕);伺服端 `Sv:335-338`(onExecute)、`:392-395`(驗證結算後)、`:446`(broadcast)、`:468-509`(clearBroadcast;結束在途驗證 `:486-488`)、`:156` 與 `:162-169`(delivered 與 onDeliver)(皆已套).
+- 站點:前端 `Cl:159-181`(冪等 `:160-162`、首輪計時器 `:164`〔R15〕、中止 `:170`、結束取得 token 之等待 `:173-175`〔R11〕);伺服端 `Sv:347-350`(onExecute)、`:404-407`(驗證結算後)、`:458`(broadcast)、`:481-522`(clearBroadcast;結束在途驗證 `:499-501`)、`:168` 與 `:174-181`(delivered 與 onDeliver)(皆已套).
 - 測試:`test/unit-server-clear.test.mjs`、`test/unit-client-clear.test.mjs`.
 
 ### R08 同一事件物件只建構一個
 
-- 規則:同一事件物件只能建立一個前端/伺服端實體,重建前須先 clearBroadcast.
-- 站點:兩端 JSDoc `@param`(已套,文件化).
-- 刻意不套:防護碼(裁決 Q7:屬誤用;與 w-sync-webdata 同作法只寫文件).
+- 規則:同一事件物件只能建立一個前端/伺服端實體,重建前須先 clearBroadcast,其後可立即重建,不必等待.
+- 規則(伺服端重建,2026-12-30,bc1871):停止時之補發脫勾 1ms,停止後立即重建者,其尚未送達之補發須於建構子內先同步送出,之後才掛載新實體(指派屬性、註冊監聽、起計時器).
+  1. 重建後才掛上之監聽收不到前一實體之事件;重建前已掛者照常收到,內容、次序與次數不變(每則恰一次),監聽內所見為前一實體已停止之狀態.
+  2. 尚未送達之補發以事件物件為鍵記於 `Ge` 之 `finals`(`WeakMap`,不使事件物件留存),跨實體共用;各則於呼叫監聽器**之前**即移出清單,且先行送出時走訪活的清單、不先取快照,故於補發之監聽器內再重建者(含先行送出途中,監聽器內又建構者)只送出其餘者,不重複亦不遺漏.
+  3. 送出置於全部選項檢測之後:選項給錯而建構拋錯者不送出,照原時點送達.
+  4. 送出走原排定之同一函數,監聽器拋錯照 R01 隔離,由前一實體之診斷輸出與 `opt.onTrace` 通報,不中斷建構.
+- 盤點:`grep -n "flushFinals\|finals\.\(get\|set\)\|sends\.\(set\|delete\)" src/*.mjs`(命中 12 列:程式碼 7、匯入 1、匯出 1、註解 3).
+- 站點:兩端 JSDoc `@param`(已套,文件化);送出 `Ge:15-20`(`flushFinals`)、登記 `Ge:204-215`(`eeEmit.final`)、呼叫 `Sv:525`(已套).同形站點:受閘門之派發(`Ge` 之 `send`)於停止後即被丟棄,不會跨到重建後;前端停止時沒有補發(T1),不適用.
+- 刻意不套:防止未停止即再建構之防護碼(裁決 Q7:屬誤用;與 w-sync-webdata 同作法只寫文件).
+- 測試:`test/unit-server-rebuild.test.mjs`、`test/unit-server-construct.test.mjs`(「停止後以同一事件物件重新建構可正常運作」,不等待即重建).
 
 ### R09 共用 execute 通道之責任
 
 - 規則:本套件之 execute 監聽只處理 `[sys:polling]`,其他函數名由應用端註冊監聽回應;本套件之監聽須先於「對所有函數名皆回應」之監聽註冊.
-- 站點:`Sv:330-332`(只處理 `[sys:polling]`,已套);JSDoc(已套).
+- 站點:`Sv:342-344`(只處理 `[sys:polling]`,已套);JSDoc(已套).
 - 刻意不套:只有本套件一個監聽時以錯誤拒絕其他函數名(K8,裁決 Q1:以 listenerCount 推測是否唯一監聽為脆弱之推測式判斷).
 - 補充(2026-10-23,R11/L12):提供 verifyPolling 後本套件之回覆為非同步,「本套件之監聽須先於全回應者註冊」不再足夠——後註冊且同步回應 `[sys:polling]` 之監聽仍會先結算;該類監聽須自行略過 `[sys:polling]`.
 - 測試:`test/unit-server-polling-input.test.mjs`(「其他函數名不回應」鎖定).
@@ -53,7 +60,7 @@
 
 - 起因:w-serv-webdata 於 `clientLeave` 解除 clientId 與身分之綁定;修前離線(在線逾時)時 `clientLeave` 先發出、佇列由 1 秒修剪計時器於最多 1 秒後才刪,期間他人以同一 clientId 重新綁定並輪詢即取得離線者遺留之廣播(`broadcast` 於離線後、修剪前亦仍推入該佇列).
 - 規則:凡使 clientId 離開之路徑,**先**刪除該 clientId 之佇列與訊息,**後**發出 `clientLeave`/`clientChange`;故 `clientLeave` 發出時離線前之廣播已不在任何佇列(`getMessages()` 無該離線前之佇列),其後(含於 `clientLeave` 監聽內)以同一 clientId 輪詢者由 `poll()` 建立新的空佇列,離線後、重新輪詢前之 `broadcast` 亦不進入舊佇列.離線前未取走之廣播即丟棄(至多一次,L3 不變).**精確保證的是「離線偵測當下」而非「clientLeave 派發當下」**:事件經 `Ge` 脫勾約 1ms 派發,若同一 clientId 於此 1ms 內已重新輪詢,`getMessages()` 所見為該次重新進入之新佇列(僅含離線後之廣播);JSDoc 與 README 已載(外審 sol#1 後修正措辭;此時 `hasClient(clientId)` 已為 `true`,據以解除綁定者須先確認,R11-10).1 秒修剪計時器保留為保底(計時器數量與停止語意不變).
-- 離開路徑全集(盤點:`grep -n "eeEmit('clientLeave'\|eeEmit.final('clientLeave'\|broadcastMessages" src/*.mjs`):①在線逾時——`ea` 之 `leave` 訊息,`Sv:197` 先 `broadcastMessages.delete(key)`(給了 `opt.onTrace` 者改於 `:179`,即通知觀察回調之前刪除,且只刪這一次,見下〈觀察回調內〉),`:199` 才 `eeEmit('clientLeave')`、`:201` `eeEmit('clientChange')`(已套);②停止補發——`clearBroadcast` 內 `Sv:491` 先 `broadcastMessages = new Map()`,`:499`、`:500` 才 `eeEmit.final`(已套);③前端停止/關閉分頁——伺服端無訊號,歸①;④同一 clientId 離線後再輪詢——視為新進入(`poll()` 建新佇列、`ea.trigger` 再發 clientEnter),不屬離開路徑;⑤`verifyPolling` 在途時離線——其間無人重新進入者,放行後之 `poll()` 於放行時才取用佇列,同④(得新空佇列;已由測試「驗證在途跨離線」釘選);其間已重新進入者拒絕(R11-9).前端無離開事件(T1).停止補發之 `clientLeave` 發出時佇列同樣已清空,但停止為終態,不適用「其後輪詢得新空佇列」(外審 sol#5 後修正文件措辭).
+- 離開路徑全集(盤點:`grep -n "eeEmit('clientLeave'\|eeEmit.final('clientLeave'\|broadcastMessages" src/*.mjs`):①在線逾時——`ea` 之 `leave` 訊息,`Sv:209` 先 `broadcastMessages.delete(key)`(給了 `opt.onTrace` 者改於 `:191`,即通知觀察回調之前刪除,且只刪這一次,見下〈觀察回調內〉),`:211` 才 `eeEmit('clientLeave')`、`:213` `eeEmit('clientChange')`(已套);②停止補發——`clearBroadcast` 內 `Sv:504` 先 `broadcastMessages = new Map()`,`:512`、`:513` 才 `eeEmit.final`(已套);③前端停止/關閉分頁——伺服端無訊號,歸①;④同一 clientId 離線後再輪詢——視為新進入(`poll()` 建新佇列、`ea.trigger` 再發 clientEnter),不屬離開路徑;⑤`verifyPolling` 在途時離線——其間無人重新進入者,放行後之 `poll()` 於放行時才取用佇列,同④(得新空佇列;已由測試「驗證在途跨離線」釘選);其間已重新進入者拒絕(R11-9).前端無離開事件(T1).停止補發之 `clientLeave` 發出時佇列同樣已清空,但停止為終態,不適用「其後輪詢得新空佇列」(外審 sol#5 後修正文件措辭).
 - 順序之可觀察性:本套件事件經 `Ge` 以 1ms timer 脫勾派發,故「同步段內先刪後 `eeEmit`」與「同步段內先 `eeEmit` 後刪」不可區分(等價變異,測試不抓);**可抓的是**「刪除晚於派發」(修前行為、延後 timer 刪除).程式採「先刪後 `eeEmit`」使順序不依賴脫勾時間.
 - 觀察回調內(2026-12-28,sb1767):`opt.onTrace` 於狀態改完之後才呼叫.wsemi `alive` 之 `leave` 觀察事件早於其 `message` 事件,而在線資料於兩者之前已刪;佇列若只在 `message` 內刪除,回調內所見之 `hasClient`、`getMessages` 與 `getClients` 不一致,於回調內以同一 clientId 輪詢者並會取走離線者之佇列.故轉交 `leave` 之前先刪除佇列;`message` 內**不得再刪**,否則會刪到回調內重新進入者之新佇列(`getClients` 有而 `hasClient` 無,其後之廣播不進任何佇列).未給 `onTrace` 者不為此增加任何呼叫.其餘觀察事件(enter、tick、stop、prune、emit、deliver、report)皆已在狀態改完之後.
 - 不涵蓋:clientId 之歸屬檢查(由 `verifyPolling` 負責,R11-⑤);離線期間使用端自行持有之資料.
@@ -128,7 +135,12 @@
   9. 相容:新前端連不告知記號之舊伺服端、不帶記號之舊前端連新伺服端,皆照常收廣播而無 `missed`;已連線之新前端,其伺服端由舊換新者發出一次(規則 6).
   10. 佇列與記號在單一行程之記憶體內:多個伺服端行程時,同一前端之輪詢須固定到同一行程,否則每次換行程皆判為可能遺失(README、JSDoc 已載;不跨行程共用佇列).
   11. 交出之訊息為副本(2026-12-28,sb1767):各佇列共用同一份訊息物件(R17-B8),輪詢取走時以 `broadcast` 所用之同一函數(wsemi `cloneData`,循環保留,位元組值整塊複製而不共用記憶體,函數、`Error` 等無法複製者為原物件;`getMessages` 與交給 `verifyPolling` 之輸入亦同)複製後才交出,收到者改動它不影響其他前端尚未取走者與 `getMessages`;沒有訊息者不複製.批數**先**加一再複製:複製失敗者該批視同沒有送達,該次輪詢以固定訊息拒絕,下一輪判為遺失.每次取走之成本隨訊息之屬性個數增加,位元組值則很低,不得改回逐一走訪索引之 lodash `cloneDeep`,見 `sgud/exp/experience.md` E52.
+  12. 無法複製與無法以 JSON 表示之資料(2026-12-30,bc1871):
+      - 使用端直接呼叫之 `broadcast`、`getMessages` 複製失敗(巢狀過深而堆疊溢位、屬性讀取即拋錯)時,由 `copyData` 拋固定訊息 `invalid data: must be a value that can be copied`,原因放於 `cause`;`broadcast` 先複製再推入,故該次不進入任何佇列.停止後 `broadcast` 不檢查資料.不設深度上限之選項.
+      - 輪詢取走與交給 `verifyPolling` 之輸入不走 `copyData`:由 `failPoll` 以 error 事件通知(`err` 為原錯誤)並以固定訊息拒絕,是遠端觸發之路徑,不以拋錯表達.
+      - 資料須能以 JSON 表示(通訊服務另支援之位元組值亦可):`undefined` 送達前端為 `null`(前端以 `get(r, 'data', null)` 取值,故同一行程內直接交付者亦同),陣列之空洞不保留.刻意不改,JSDoc 與 README〈What can be broadcast〉已載.
+      - 盤點:`grep -n "cloneData(\|copyData(" src/*.mjs`(命中 5 列:`copyData` 內 1、走 `copyData` 者 2〔已套〕、輪詢取走 `Sv:312` 與驗證用之輸入 `Sv:361`〔刻意不套〕).測試:`test/unit-server-data.test.mjs`.
 - 盤點:`grep -n "genQueue(\|getMark(\|takeMark(\|'mark'\|'missed'\|hasClient" src/*.mjs`
-- 站點:伺服端——`genQueue` `Sv:34-36`、`getMark` `:40-42`、`hasClient` `:247-249`(掛載 `:513`)、讀取記號 `:377`、建立佇列 `:288`、取走前之比對 `:293`、批數 `:298-301`、告知 `:304-309`;前端——所知之記號 `Cl:194`、`takeMark` `:197-213`(呼叫 `:327`)、輸入 `:257`、`:267`、派發 `:342-344`.全部已套.
+- 站點:伺服端——`genQueue` `Sv:34-36`、`getMark` `:40-42`、`hasClient` `:259-261`(掛載 `:529`)、讀取記號 `:389`、建立佇列 `:300`、取走前之比對 `:305`、批數 `:310-313`、告知 `:316-321`;前端——所知之記號 `Cl:194`、`takeMark` `:197-213`(呼叫 `:327`)、輸入 `:257`、`:267`、派發 `:342-344`.全部已套.
 - 刻意不套:①以 `open` 兼表遺失——自行重試而成功者未曾斷線,發 `open` 為不實,且 `open` 於沒有遺失時亦發出;②重送遺失之廣播(保存已取走者直到前端確認)——改變「至多一次」之契約,須另設留存上限(R17),不在本套件之定位;③告知遺失之則數或內容——佇列重建後伺服端已無從得知.
 - 測試:`test/unit-server-mark.test.mjs`(協定逐項、兩筆在途以相反次序處理、鉤子改動輸入、不留存、複製失敗者下一輪判為遺失〔2026-12-28〕)、`test/unit-server-polling-input.test.mjs`(交出者為副本:改動不及其他 clientId 之佇列與 `getMessages()`;無法複製之值與位元組值〔2026-12-28〕)、`test/unit-client-missed.test.mjs`(記號之帶出與記下、次序、不合之則、停止)、`test/unit-missed-link.test.mjs`(兩端以記憶體內通道相連而假時鐘:離線逾時、重建、回覆與告知之回覆遺失、連續多次遺失而每次皆含訊息、首次回覆遺失、兩向相容、伺服端由舊換新)、`test/api-broadcast-missed.test.mjs`(真 w-conver-hapi:以轉送器切斷一次與連續兩次回應、同一埠重建而兩個前端各一次)、`test/unit-server-has-client.test.mjs`.

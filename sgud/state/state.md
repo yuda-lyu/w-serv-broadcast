@@ -2,13 +2,14 @@
 
 本檔記當前已開發功能之最新狀態(各功能做到哪裡、對應之規則帳本條目與測試檔、已知缺口與待辦、最近一次驗證或發布之版本),只記現況、不寫過程(過程見 `sgud/exp/experience.md`);藍圖見 `sgud/rule/rulebook.md`.
 
-- 套件版本:`package.json` 為 1.1.93.晚於 1.1.93 之改動為下列〈本輪〉一批(可見行為改變,清單見 README〈Breaking changes〉與規則帳本第 4 節).
-- 依賴:wsemi `^1.9.129`(其 `alive` 自 1.9.127 起以計數器維護在線數,依據見規則帳本 R17);測試用 w-conver-hapi `^2.1.89`.
+- 套件版本:`package.json` 為 1.1.94.晚於 1.1.94 之改動為下列〈本輪〉一批(可見行為改變,清單見 README〈Breaking changes〉與規則帳本第 4 節).
+- 依賴:wsemi `^1.9.130`(其 `alive` 自 1.9.127 起以計數器維護在線數,依據見規則帳本 R17);測試用 w-conver-hapi `^2.1.92`.
 
-## 本輪(sb1767,2026-12-28,外審發現之修正)
+## 本輪(bc1871,2026-12-30,外審發現之修正)
 
-- 內容:輪詢交出副本(R18-11);離線者之佇列於通知 `opt.onTrace` 之前刪除(R12);於通訊物件之 `execute` 內停止後不再通知(R16);含空洞之回應陣列不合(R02);訊息與驗證用之輸入改以 wsemi `cloneData` 複製(R18-11);通訊物件之 `clientId` 讀取即拋錯者視為未給(R02);通訊物件以其方法判定、含繼承而來者(R04);改用事件物件之提示移到選項檢測之後(R14-S6);補「輪詢在途時停止」案之前置斷言.
-- 驗證(2026-12-28,Windows、Node 26、wsemi 1.9.129、w-conver-hapi 2.1.89):全套 379 passing、0 failing(新增 27 案);改動行機械變異 73 項殺 72 項,存活 1 項等價;逐項改回 10 項皆有測試轉紅;有效輸入之新舊對拍 10,756 列無差異;隨機模擬(廣播、取走、改動所得、`getMessages`)三組種子 13,455 次比對無不符,改前之版同一種子 1,578 次不符.未驗:瀏覽器內之執行.
+- 改程式:停止後於同一事件物件立即重建者,前一實體尚未送達之補發於掛載之前先送出(R08);`broadcast`、`getMessages` 複製失敗者拋固定訊息之錯誤,原因在 `cause`(R18-12).
+- 只改文件:長度單位寫明為 UTF-16 碼元(R02);`opt.debug` 之提示每行程至多 256 種(R14-S12);資料須能以 JSON 表示(L15);執行環境最低版本更正為 Node.js 24、Chrome 71、Edge 79、Firefox 78、Safari 與 iOS 16.4(R04).
+- 驗證(2026-12-30,Windows、Node 26、wsemi 1.9.130、w-conver-hapi 2.1.92):全套 393 passing、0 failing(新增 14 案);改動行機械變異 43 項殺 39 項,存活 4 項等價;逐項改回 15 項皆有測試轉紅;有效輸入之新舊對拍 43 組無差異.未驗:瀏覽器內之執行,以及最低版本之實跑(依語法與內建物件推得).
 
 ## 功能現況
 
@@ -22,7 +23,9 @@
 | 伺服端查詢是否在線 `hasClient(clientId)`(布林) | 完成 | R18-8、R17 | `unit-server-has-client`(4) |
 | 前端建構後立即輪詢一次(其後照 `timePolling` 週期;首輪前停止則不發出) | 完成 | R15、R07 | `unit-client-first-poll`(6) |
 | 停止為終態且冪等;停止後不派發;停止當下已收到之輪詢皆有回覆(`[sys:polling] stopped`) | 完成 | R01、R07 | `unit-server-clear`、`unit-client-clear`、`unit-server-verify-polling` |
-| 協定邊界雙向驗證(回應形狀,含空洞之陣列不合;clientId 1 至 128 字;token 至多 16384 字) | 完成 | R02 | `unit-client-response`(8)、`unit-server-polling-input`(12)、`unit-server-verify-polling`(53) |
+| 停止後可於同一事件物件立即重建(前一實體尚未送達之補發於掛載之前先送出) | 完成 | R08、R17-B10 | `unit-server-rebuild`(8)、`unit-server-construct`(19) |
+| 廣播之資料無法複製者,`broadcast` 與 `getMessages` 拋固定訊息之錯誤(原因在 `cause`),佇列不變;`undefined` 送達為 `null` | 完成 | R18-12、L15 | `unit-server-data`(6) |
+| 協定邊界雙向驗證(回應形狀,含空洞之陣列不合;clientId 1 至 128、token 至多 16384,以 UTF-16 碼元計) | 完成 | R02 | `unit-client-response`(8)、`unit-server-polling-input`(12)、`unit-server-verify-polling`(53) |
 | 建構先驗後配(通訊物件以其方法判定、含繼承而來者;`opt` 本身、給錯即拋之選項;`opt.debug` 提示;改用事件物件之提示於選項檢測全部通過後才輸出) | 完成 | R04、R14-S6 | `unit-client-construct`(24)、`unit-server-construct`(19) |
 | 停止時中止在途之輪詢請求(opt.signal) | 完成 | R10 | `unit-client-abort*`、`api-broadcast-polling`(api client stop) |
 | error 事件 `{ msg, err }` 與監聽器拋錯隔離 | 完成 | R01 | `unit-listener-error` |
@@ -30,7 +33,7 @@
 | 遠端能使之增加之狀態皆有上限(`opt.maxClients`、clientId 與 token 長度、遮罩清單、驗證時限;滿額之彙總通知) | 完成 | R17、R02 | `unit-server-max-clients`(18) |
 | 觀察回調 `opt.onTrace`(前端:start/tick/request/result/stop;伺服端:alive 轉交/prune/stop;兩端共用:emit/deliver/report) | 完成 | R13 | `unit-trace-client`(12)、`unit-trace-server`(9) |
 | 觀察回調內與通訊物件之 `execute` 內停止(`tick`/`request` 回調內停止者該輪不發出;停止後 `stop` 為最後一個通知;其餘由派發閘門涵蓋) | 完成 | R16、R13、R07 | `unit-client-stop-in-trace`(31)、`unit-server-stop-in-trace`(3) |
-| 診斷輸出經 wsemi `getDiag`(預設只輸出標籤與安全摘要、不含錯誤值;token 遮罩;`logDetail`/`funLog` 給錯取預設;未給 `verifyPolling` 之啟動提示) | 完成 | R14 | `unit-diag-output`(39)、`unit-listener-error` |
+| 診斷輸出經 wsemi `getDiag`(預設只輸出標籤與安全摘要、不含錯誤值;token 遮罩;`logDetail`/`funLog` 給錯取預設;未給 `verifyPolling` 之啟動提示) | 完成 | R14 | `unit-diag-output`(40)、`unit-listener-error` |
 
 ## 已知缺口(皆為刻意不修或範圍外,詳見規則帳本第 2 節)
 
