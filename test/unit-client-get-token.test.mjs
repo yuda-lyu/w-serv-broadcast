@@ -4,7 +4,7 @@ import { delay, waitFor, countTimeout, genConnector, recordClient, genBadFuns, w
 
 
 //本檔對應之契約(WServBroadcastClient之JSDoc, opt.getToken):
-//使用端可給getToken(sync或async皆可), 每次輪詢前呼叫, 其回傳之字串放於輪詢輸入之固定鍵__sysToken__(非字串取空字串);
+//使用端可給getToken(sync或async皆可), 每次輪詢前呼叫, 其回傳之字串放於輪詢輸入之固定鍵__sysToken__(有限數字轉為其文字, 其餘非字串取空字串);
 //getToken拋錯或reject時該輪不發出輪詢, 以{ msg: '[sys:polling] error', err }通知並轉為未連線, 下一輪恢復; 停止時getToken在途者其後不發出輪詢、不派發事件;
 //未給getToken(undefined或null)時輪詢輸入恰為{ clientId, mark }; 給了但非可用之函數者於建構時以固定訊息拋錯(不殘留計時器、不掛載clearBroadcast)
 //mark為本前端所知之記號(見unit-client-missed), 本檔之通訊物件恆回空陣列而不告知記號, 故各輪皆為空字串; 取得token之時限見unit-client-token-timeout
@@ -72,8 +72,8 @@ describe('client getToken', function() {
         }
     })
 
-    it('getToken回傳非字串時token取空字串(欄位不消失)', async function() {
-        for (let v of [undefined, null, 123, true, {}, []]) {
+    it('getToken回傳不是字串亦不是有限數字者, token取空字串(欄位不消失)', async function() {
+        for (let v of [undefined, null, NaN, true, {}, []]) {
             for (let mode of ['sync', 'async']) {
                 let getToken = () => v
                 if (mode === 'async') {
@@ -82,7 +82,7 @@ describe('client getToken', function() {
                 let { cli, conn, inputs } = gen({ getToken })
                 assert.ok(await waitFor(() => conn.nExec >= 1))
                 cli.clearBroadcast()
-                assert.deepStrictEqual(inputs[0].input, { clientId: 'cid-1', mark: '', [KEY]: '' }, `${mode} 回傳${String(v)}`) //契約: 非字串取空字串
+                assert.deepStrictEqual(inputs[0].input, { clientId: 'cid-1', mark: '', [KEY]: '' }, `${mode} 回傳${String(v)}`) //契約: 其餘非字串取空字串(各種值之全表見unit-client-poll-token)
                 assert.ok(Object.hasOwn(inputs[0].input, KEY), '欄位須存在(傳輸時undefined欄位會消失)') //契約: 固定鍵恆存在
             }
         }

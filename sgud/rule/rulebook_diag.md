@@ -68,6 +68,7 @@
 | `test/api-broadcast-polling.test.mjs` | api(真 w-conver-hapi,每案 `listen(0)` 取空埠,各案循序) | R01、R02、R09(describe「api broadcast polling」4 案);R10、L1(describe「api client stop」A-1~A-8,前端於子行程) | 12 |
 | `test/unit-server-verify-polling.test.mjs` | unit(時限與在線期限為假時鐘) | R11(伺服端 verifyPolling、時限、data)、R11-9(驗證期間重新進入)、R02(token 長度)、R04(建構)、R07(停止) | 53 |
 | `test/unit-client-get-token.test.mjs` | unit | R11(前端 getToken)、R04、R06、R10(signal) | 12 |
+| `test/unit-client-poll-token.test.mjs` | unit(1 案為假時鐘) | R19(送出之 token、等候一次、提示)、R14-3 | 14 |
 | `test/unit-client-token-timeout.test.mjs` | unit(6 案為假時鐘) | R11(前端取得 token 之時限)、R05、R07(停止時清除計時器)、R14-3(逾時後之 token 仍遮罩) | 9 |
 | `test/unit-server-mark.test.mjs` | unit(離線者為假時鐘) | R18(記號協定)、R18-11(複製失敗者下一輪判為遺失)、R11-3(取自同一份複本) | 14 |
 | `test/unit-client-missed.test.mjs` | unit | R18(前端之記號與 missed)、R01(停止閘門)、R13(result 之 msgs) | 10 |

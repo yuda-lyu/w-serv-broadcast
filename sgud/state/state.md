@@ -2,10 +2,15 @@
 
 本檔記當前已開發功能之最新狀態(各功能做到哪裡、對應之規則帳本條目與測試檔、已知缺口與待辦、最近一次驗證或發布之版本),只記現況、不寫過程(過程見 `sgud/exp/experience.md`);藍圖見 `sgud/rule/rulebook.md`.
 
-- 套件版本:`package.json` 為 1.1.94.晚於 1.1.94 之改動為下列〈本輪〉一批(可見行為改變,清單見 README〈Breaking changes〉與規則帳本第 4 節).
-- 依賴:wsemi `^1.9.130`(其 `alive` 自 1.9.127 起以計數器維護在線數,依據見規則帳本 R17);測試用 w-conver-hapi `^2.1.92`.
+- 套件版本:`package.json` 為 1.1.95.晚於 1.1.95 之改動為下列〈本輪〉一批(可見行為改變,清單見 README〈Breaking changes〉與規則帳本第 4 節).
+- 依賴:wsemi `^1.9.132`(其 `alive` 自 1.9.127 起以計數器維護在線數,依據見規則帳本 R17);測試用 w-conver-hapi `^2.1.92`.
 
-## 本輪(bc1871,2026-12-30,外審發現之修正)
+## 本輪(2026-12-30,前端送出之 token 與等候,R19)
+
+- 改程式:前端 `getToken` 之值轉為字串送出(有限數字為其文字);每輪回傳同一個尚未完成之 Promise 者只等候一次;`opt.debug` 時提示不可送出之值.兩支函數(`src/cvToken.mjs`、`src/genPollToken.mjs`)移自 w-serv-webdata,該套件改為引用本套件者.
+- 驗證(2026-12-30,Windows、Node 26、wsemi 1.9.132):全套 407 passing、0 failing(新增 14 案,修前版紅 5 案).
+
+## 前一輪(bc1871,2026-12-30,1.1.95,外審發現之修正)
 
 - 改程式:停止後於同一事件物件立即重建者,前一實體尚未送達之補發於掛載之前先送出(R08);`broadcast`、`getMessages` 複製失敗者拋固定訊息之錯誤,原因在 `cause`(R18-12).
 - 只改文件:長度單位寫明為 UTF-16 碼元(R02);`opt.debug` 之提示每行程至多 256 種(R14-S12);資料須能以 JSON 表示(L15);執行環境最低版本更正為 Node.js 24、Chrome 71、Edge 79、Firefox 78、Safari 與 iOS 16.4(R04).
@@ -30,6 +35,7 @@
 | 停止時中止在途之輪詢請求(opt.signal) | 完成 | R10 | `unit-client-abort*`、`api-broadcast-polling`(api client stop) |
 | error 事件 `{ msg, err }` 與監聽器拋錯隔離 | 完成 | R01 | `unit-listener-error` |
 | 輪詢之身分驗證鉤子:伺服端 `opt.verifyPolling`(時限 `opt.checkTimeoutMs`;驗證期間已重新進入者拒絕)、前端 `opt.getToken`(時限 `opt.tokenTimeoutMs`)、固定鍵 `__sysToken__` | 完成 | R11、R04、R05 | `unit-server-verify-polling`(53)、`unit-client-get-token`(12)、`unit-client-token-timeout`(9)、`api-broadcast-verify-polling`(4) |
+| 前端送出之 token 恆為字串;同一個尚未完成之 Promise 只等候一次 | 完成 | R19 | `unit-client-poll-token`(14) |
 | 遠端能使之增加之狀態皆有上限(`opt.maxClients`、clientId 與 token 長度、遮罩清單、驗證時限;滿額之彙總通知) | 完成 | R17、R02 | `unit-server-max-clients`(18) |
 | 觀察回調 `opt.onTrace`(前端:start/tick/request/result/stop;伺服端:alive 轉交/prune/stop;兩端共用:emit/deliver/report) | 完成 | R13 | `unit-trace-client`(12)、`unit-trace-server`(9) |
 | 觀察回調內與通訊物件之 `execute` 內停止(`tick`/`request` 回調內停止者該輪不發出;停止後 `stop` 為最後一個通知;其餘由派發閘門涵蓋) | 完成 | R16、R13、R07 | `unit-client-stop-in-trace`(31)、`unit-server-stop-in-trace`(3) |
@@ -54,5 +60,5 @@
   - 包裝本套件者自行決定是否轉交 `checkTimeoutMs`、`maxClients`、`tokenTimeoutMs`、`logDetail`、`funLog`、`debug`,未轉交者用本套件之預設(診斷輸出為安全摘要).
   - `clientEnter`、`clientLeave` 之 data 只有 `clientId`,文件或程式倚賴其他輸入欄位者須同改.
   - 同一事件物件上對所有函數名同步回應之監聽須略過 `[sys:polling]`(L12):提供鉤子後本套件之回覆為非同步,該監聽會先結算.
-  - 首輪立即輪詢(R15):倚賴首輪晚於某事者須改為事件同步;`getToken` 同步回傳非字串且伺服端允許匿名輪詢者,首輪以匿名身分進入.
+  - 首輪立即輪詢(R15):倚賴首輪晚於某事者須改為事件同步;`getToken` 同步回傳不可用之值(如 `undefined`)且伺服端允許匿名輪詢者,首輪以匿名身分進入.
 - 下游之測試可改引用兩端 `opt.onTrace` 為同步點(R13);`prune.removed` 為保底路徑之計數,正常恆為 0.
