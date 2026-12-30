@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WServBroadcastClient.html">WServBroadcastClient</a></li><li><a href="WServBroadcastServer.html">WServBroadcastServer</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WServBroadcastClient.html">WServBroadcastClient</a></li><li><a href="WServBroadcastServer.html">WServBroadcastServer</a></li></ul><h3>Global</h3><ul><li><a href="global.html#cvToken">cvToken</a></li><li><a href="global.html#genPollToken">genPollToken</a></li></ul>
     
 </nav>
 
@@ -63,6 +63,8 @@ import genEeEmit from './genEeEmit.mjs'
 import { checkOptLog, genDiag } from './genDiag.mjs'
 import checkClientId from './checkClientId.mjs'
 import checkEmitter from './checkEmitter.mjs'
+import cvToken from './cvToken.mjs'
+import genPollToken from './genPollToken.mjs'
 import pollingTokenKey from './pollingTokenKey.mjs'
 
 
@@ -80,7 +82,7 @@ const OPT_KEYS = ['getToken', 'tokenTimeoutMs', 'timePolling', 'onTrace', 'logDe
  * @param {Object} [opt={}] 輸入設定物件，預設{}，undefined與null視為未給；須為一般物件，給了類別實例、陣列、字串、函數等時於建構時拋錯(invalid opt: must be a readable object)。各選項只於建構時讀取一次，其後改動opt不影響
  * @param {Boolean} [opt.debug=false] 輸入是否提示給錯之選項，預設false。恰為true時，給了而無效致取預設之鍵與未宣告之鍵(例如拼錯鍵名)各提示一次(同一鍵每行程只提示一次；每行程合計最多提示256種，與同行程其他使用wsemi之套件共用此數，滿後之新種類不再提示)，提示只含鍵名與種類描述、不含值；有給有效之opt.funLog時交給它，否則以console.warn輸出
  * @param {Integer} [opt.timePolling=2000] 輸入每次輪詢間隔時間正整數，單位為毫秒ms，預設2000，數字字串亦可，須在1至2147483647(計時器上限)之內，超出範圍與其他無效值(如0、小數、'0x10'、Infinity)取預設；須明顯小於伺服端之在線逾時(固定10秒)，否則伺服端會判定斷線並丟棄期間之廣播。建構完成後立即輪詢一次(於建構子回傳後之計時器階段發出，不等滿一個間隔)，其後依此間隔(由建構起算)輪詢；監聽須於new之後同步掛上，否則可能錯過首輪之事件(例如openOnce)；首輪發出前即呼叫clearBroadcast者不發出任何輪詢
- * @param {Function} [opt.getToken=null] 輸入取得token之函數(sync或async皆可)，由使用端提供，預設null(輪詢輸入不帶token，恰為{ clientId, mark })。給予函數時，每輪輪詢前呼叫(不帶參數)，將其回傳之字串放於輪詢輸入之固定鍵__sysToken__(非字串取空字串)，供伺服端opt.verifyPolling驗證，伺服端不將token交給使用端監聽(clientEnter等之data恆為{ clientId })；伺服端只收長度16384以內之token(長度同以UTF-16碼元計)，超過者拒絕該輪([sys:polling] invalid token)，本前端不檢查長度；每輪重新取得，故token可輪替；首輪於建構完成後立即發出：getToken同步回傳字串者首輪即帶該token，同步回傳非字串者(例如token尚未備妥而回傳undefined)首輪帶空字串(要求token之伺服端會拒絕該輪)，回傳Promise(例如async函數)者首輪等其resolve後才發出(取得期間不發出輪詢，resolve之值非字串者取空字串)。getToken拋錯、reject或逾時(見opt.tokenTimeoutMs)時該輪不發出輪詢，以{ msg: '[sys:polling] error', err }通知並轉為未連線，下一輪重新取得；取得token期間呼叫clearBroadcast者，其後不發出輪詢、不派發事件(本套件不中止使用端之getToken，惟其結果被丟棄)。token隨每次輪詢明文送出，傳輸安全(例如HTTPS)由使用端與通訊層負責。給了非函數(undefined與null除外；async generator函數亦不可)或讀取即拋錯時，於建構時拋錯(invalid opt.getToken: must be a function)
+ * @param {Function} [opt.getToken=null] 輸入取得token之函數(sync或async皆可)，由使用端提供，預設null(輪詢輸入不帶token，恰為{ clientId, mark })。給予函數時，每輪輪詢前呼叫(不帶參數)，將其回傳之字串放於輪詢輸入之固定鍵__sysToken__(有限數字轉為其文字，其餘非字串取空字串；給了而不可用之值於opt.debug為true時提示一次，不含值，undefined與null為沒有token之正常表示而不提示)，供伺服端opt.verifyPolling驗證，伺服端不將token交給使用端監聽(clientEnter等之data恆為{ clientId })；伺服端只收長度16384以內之token(長度同以UTF-16碼元計)，超過者拒絕該輪([sys:polling] invalid token)，本前端不檢查長度；每輪重新取得，故token可輪替；首輪於建構完成後立即發出：getToken同步回傳token者首輪即帶該token，同步回傳undefined等不可用之值者(例如token尚未備妥)首輪帶空字串(要求token之伺服端會拒絕該輪)，回傳Promise(例如async函數)或其他具then函數之物件者首輪等其resolve後才發出(取得期間不發出輪詢，resolve之值依同一規則轉換)。每輪回傳同一個尚未完成之Promise者(例如使用者登入後才完成)，本前端只於其上等候一次，其後各輪接手其結果，等候再久亦不累積。getToken拋錯、reject或逾時(見opt.tokenTimeoutMs)時該輪不發出輪詢，以{ msg: '[sys:polling] error', err }通知並轉為未連線，下一輪重新取得；取得token期間呼叫clearBroadcast者，其後不發出輪詢、不派發事件(本套件不中止使用端之getToken，惟其結果被丟棄)。token隨每次輪詢明文送出，傳輸安全(例如HTTPS)由使用端與通訊層負責。給了非函數(undefined與null除外；async generator函數亦不可)或讀取即拋錯時，於建構時拋錯(invalid opt.getToken: must be a function)
  * @param {Integer} [opt.tokenTimeoutMs=10000] 輸入每輪取得token(opt.getToken)之時限正整數，單位為毫秒ms，預設10000，數字字串亦可，須在1至2147483647(計時器上限)之內，無效值取預設；未給opt.getToken者無作用。逾時即該輪失敗：不發出輪詢，以{ msg: '[sys:polling] error', err }通知並轉為未連線(err為固定訊息getToken timeout之Error，不含使用端之值)，下一輪重新呼叫getToken，此時前一次呼叫可能仍在進行。逾時後才得到之token不送出，惟仍列入診斷輸出之遮罩；逾時後才reject者捨棄，不成為未處理之rejection。取得token期間不發出輪詢，歷時達伺服端之在線逾時(固定10秒)者會被判為離線。同步執行之getToken無法中斷，時限對其無效。取得token期間呼叫clearBroadcast者不等時限，其計時器隨即清除
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，預設null(未給或非函數時不組事件物件，行為、時序與效能同未提供；給了非函數或讀取即拋錯者視為未給，opt.debug為true時提示一次)，供測試與診斷以事件(而非等待毫秒)同步。於內部事件發生當下同步呼叫，e為凍結之事件物件{ type, ... }(欄位皆為原始值)；回調不帶接收者呼叫，其同步拋錯與回傳之rejection皆忽略，不影響輪詢與結果，回傳值不使用。type有：start(建構完成起輪詢，ms為輪詢間隔)、tick(輪詢計時器每次觸發〔含建構後立即之首輪〕，n為已開始之輪數，skipped為前一輪尚在途而本次略過〔不重入〕；於本事件之回調內停止者該輪不發出，不呼叫getToken與通訊物件之execute，不再通知request)、request(對通訊物件發出第n輪之輪詢，token為布林，表示該輪輸入是否帶token〔有給getToken者為true〕，不含token之值；getToken拋錯、reject或逾時之該輪不發出；於本事件之回調內停止者該輪亦不發出，不呼叫通訊物件之execute)、result(第n輪結果，reason為'ok'〔合格回應，msgs為回應之訊息數，告知記號之該則不計〕、'invalid'〔回應不合協定〕或'error'〔execute之reject、同步拋錯、未回傳Promise、getToken拋錯、reject或逾時〕，ok為reason是否為'ok'；皆早於該輪對應事件之派發；停止後不通知，於通訊物件之execute內停止者亦同)、emit(本套件事件已排定於1ms後派發，name為事件名)、deliver(事件已派發而監聽器皆已呼叫完，name為事件名，ok為監聽器是否皆未拋錯，final恆為false)、report(本套件改以error事件或診斷輸出〔console.error或opt.funLog〕通報：src為'listener'〔監聽器拋錯，name為其事件名；監聽器拋錯而error監聽器亦拋錯時，先通知後者〔name為'error'、via為'console'〕再通知原事件之通報〔via為'event'〕〕或'error'〔本套件自發之error於無error監聽者〕，msg為其描述字串，via為'event'或'console')、stop(clearBroadcast首次呼叫完成，inflight為停止時是否有進行中之輪詢〔已開始而尚未結算者，含尚未發出請求者，例如取得token期間，或停止於tick、request之回調內〕)。停止後除停止當下已在進行之那次派發之deliver與report外不再通知；停止前已排定而於停止後被閘門丟棄之事件不通知；回調內停止者，其後本應接續之動作(發出該輪輪詢、呼叫getToken、通知後續事件)皆不執行
  * @param {Boolean} [opt.logDetail=false] 輸入診斷輸出是否還原為遮罩後之細節(供除錯)，預設false。本套件之診斷輸出(error事件無監聽者時之error、停止後或error監聽器之監聽器拋錯)一律經wsemi之getDiag：預設false時只輸出固定標籤與安全摘要{ src, name, errType, errCode }，不含值(err可能含token或使用者識別)；true時console輸出遮罩後之細節(憑證樣式與getToken所得之token〔最近64個〕皆遮罩為***)。給了非布林值或讀取即拋錯者視為未給、取預設，opt.debug為true時提示一次
@@ -150,6 +152,20 @@ function WServBroadcastClient(instWConverClient, opt = {}) {
     //getToken, 使用端提供之token取得函數(sync或async皆可), 未給(undefined或null)時輪詢輸入不帶token; 於配置任何資源之前檢查
     //why 給了非函數者拋錯: 使用端以為輪詢已帶token而實際未帶, 伺服端驗證鉤子拒絕後每輪失敗卻難以追查; opt本身非一般物件者亦由此拋出
     let getToken = rd.strict('getToken', null, isCallbackFun, 'a function')
+
+    //pollToken, 供輪詢取得token之函數(見genPollToken), 所得恆為字串; 未給getToken者為null
+    //給了而不可用之值於opt.debug為true時提示(每行程一次, 不含值), undefined與null為沒有token之正常表示(例如尚未登入)而不提示
+    let pollToken = null
+    if (getToken !== null) {
+        pollToken = genPollToken(getToken, (v) => {
+            let token = cvToken(v)
+            remember(token)
+            if (token === '' &amp;&amp; v !== '' &amp;&amp; v !== undefined &amp;&amp; v !== null) {
+                rd.warn('getToken', 'a function that returns or resolves to a string or a finite number', 'an empty token')
+            }
+            return token
+        })
+    }
 
     //tokenTimeoutMs, 每輪取得token之時限, 1至計時器上限之整數, 無效取預設(讀法同伺服端之checkTimeoutMs)
     let tokenTimeoutMs = rd.int('tokenTimeoutMs', 10000, { use: 'timer', min: 1 }, 'an integer from 1 to 2147483647')
@@ -260,16 +276,15 @@ function WServBroadcastClient(instWConverClient, opt = {}) {
     }
 
     //fetchToken, 取得token, 回傳promise且永不reject: { ok: true, token }或{ ok: false, err }; 因停止而結束者之值不使用(呼叫端先判斷是否已停止)
-    //getToken同步呼叫, 其結果先轉為不會reject之值才競速, 故最後之catch只對應逾時, err為固定訊息(不含使用端之值); 同步執行者無法中斷, 時限對其無效
-    //逾時後才得到之結果由競速捨棄(reject不成為未處理之rejection), 惟得到之token仍記住: 其後之錯誤可能含該字串, 診斷輸出之細節中須遮罩為***
+    //getToken(經pollToken)同步呼叫, 其結果先轉為不會reject之值才競速, 故最後之catch只對應逾時, err為固定訊息(不含使用端之值); 同步執行者無法中斷, 時限對其無效
+    //逾時後才得到之結果由競速捨棄(reject不成為未處理之rejection), 惟得到之token仍記住(見pollToken): 其後之錯誤可能含該字串, 診斷輸出之細節中須遮罩為***
     //pmTokenStop每輪各一個, 不共用長壽之Promise(競速會在其上逐次累積回呼); 先於呼叫getToken建立, 其內呼叫clearBroadcast者亦能結束等待
     let fetchToken = () => {
         pmTokenStop = genPm()
         let pmToken = new Promise((resolve) => {
-            resolve(getToken())
+            resolve(pollToken())
         })
             .then((token) => {
-                remember(token)
                 return { ok: true, token }
             }, (err) => {
                 return { ok: false, err }
@@ -297,10 +312,10 @@ function WServBroadcastClient(instWConverClient, opt = {}) {
 
     //pollOnce, 一輪輪詢, 回傳通訊物件execute之結果(未回傳Promise者由呼叫端之.then拋錯並以失敗通知)
     //未給getToken: 同步發出, 輸入恰為{ clientId, mark }
-    //給了getToken: 先取得token(見fetchToken; 拋錯、reject或逾時即該輪失敗, 由呼叫端以輪詢失敗通知, 不發出輪詢), 放於固定鍵後發出; 非字串之token取空字串(傳輸時undefined之欄位會消失)
+    //給了getToken: 先取得token(見fetchToken; 拋錯、reject或逾時即該輪失敗, 由呼叫端以輪詢失敗通知, 不發出輪詢), 放於固定鍵後發出; token恆為字串(見cvToken)
     //取得token期間已停止者不發出輪詢(其後之結果由呼叫端之停止判斷略過); request之觀察回調內停止者亦不發出(見execPolling, 回傳null)
     let pollOnce = () => {
-        if (getToken === null) {
+        if (pollToken === null) {
             return execPolling({ clientId, mark })
         }
         return fetchToken()
@@ -311,7 +326,7 @@ function WServBroadcastClient(instWConverClient, opt = {}) {
                 if (!r.ok) {
                     throw r.err
                 }
-                let pmExec = execPolling({ clientId, mark, [pollingTokenKey]: typeof r.token === 'string' ? r.token : '' })
+                let pmExec = execPolling({ clientId, mark, [pollingTokenKey]: r.token })
 
                 //check, execute未回傳Promise者視為輪詢失敗(同未給getToken時.then拋錯之處置): 外層Promise會吸收非Promise之回傳值而使其被當成回應
                 if (pmExec === null || pmExec === undefined || !isfun(pmExec.then)) {
@@ -462,7 +477,7 @@ export default WServBroadcastClient
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 01:50:10 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 19:22:40 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
