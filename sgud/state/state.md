@@ -2,15 +2,21 @@
 
 本檔記當前已開發功能之最新狀態(各功能做到哪裡、對應之規則帳本條目與測試檔、已知缺口與待辦、最近一次驗證或發布之版本),只記現況、不寫過程(過程見 `sgud/exp/experience.md`);藍圖見 `sgud/rule/rulebook.md`.
 
-- 套件版本:`package.json` 為 1.1.95.晚於 1.1.95 之改動為下列〈本輪〉一批(可見行為改變,清單見 README〈Breaking changes〉與規則帳本第 4 節).
-- 依賴:wsemi `^1.9.132`(其 `alive` 自 1.9.127 起以計數器維護在線數,依據見規則帳本 R17);測試用 w-conver-hapi `^2.1.92`.
+- 套件版本:`package.json` 為 1.1.96.晚於 1.1.96 之改動為下列〈本輪〉一批(可見行為改變,清單見 README〈Breaking changes〉與規則帳本第 4 節).
+- 依賴:wsemi `^1.9.135`(其 `alive` 自 1.9.127 起以計數器維護在線數,依據見規則帳本 R17);測試用 w-conver-hapi `^2.1.92`.
 
-## 本輪(2026-12-30,前端送出之 token 與等候,R19)
+## 本輪(so2061,2027-01-01,晚於 1.1.96,外審發現之修正)
+
+- 改程式:複製或讀取輪詢輸入期間伺服端被停止者(只及於同一行程內直接給 `execute` 事件帶 getter 之物件者),該次輪詢以 `[sys:polling] stopped` 拒絕,不論其後正常返回、得無效值或拋錯,且不呼叫鉤子、不建立狀態(R07).
+- 只改文件:README `onTrace` 一節寫明只供觀察,不要於其中建構或停止.
+- 驗證(2027-01-01,Windows、Node 26、wsemi 1.9.134):全套 424 passing／0 failing(單次;依賴升為 wsemi 1.9.135 後主控另跑一次相同;未做連跑 5 次與另一工作目錄).定稿之測試對改前 `src/` 16 紅,其餘為對照.機械變異 13 項殺 12、等價 1,逾時 0;單點改回 5 項皆轉紅.eslint 0;`readme-lint`、`eol-check`、`private-guard` 通過.
+
+## 前一輪(2026-12-30,1.1.96,前端送出之 token 與等候,R19)
 
 - 改程式:前端 `getToken` 之值轉為字串送出(有限數字為其文字);每輪回傳同一個尚未完成之 Promise 者只等候一次;`opt.debug` 時提示不可送出之值.兩支函數(`src/cvToken.mjs`、`src/genPollToken.mjs`)移自 w-serv-webdata,該套件改為引用本套件者.
 - 驗證(2026-12-30,Windows、Node 26、wsemi 1.9.132):全套 407 passing、0 failing(新增 14 案,修前版紅 5 案).
 
-## 前一輪(bc1871,2026-12-30,1.1.95,外審發現之修正)
+## 更前一輪(bc1871,2026-12-30,1.1.95,外審發現之修正)
 
 - 改程式:停止後於同一事件物件立即重建者,前一實體尚未送達之補發於掛載之前先送出(R08);`broadcast`、`getMessages` 複製失敗者拋固定訊息之錯誤,原因在 `cause`(R18-12).
 - 只改文件:長度單位寫明為 UTF-16 碼元(R02);`opt.debug` 之提示每行程至多 256 種(R14-S12);資料須能以 JSON 表示(L15);執行環境最低版本更正為 Node.js 24、Chrome 71、Edge 79、Firefox 78、Safari 與 iOS 16.4(R04).
@@ -27,7 +33,7 @@
 | 廣播可能遺失之告知:前端 `missed` 事件(記號 `mark` 隨輪詢往返;新舊版混用者照常收廣播而無此事件) | 完成 | R18、L3 | `unit-server-mark`(14)、`unit-client-missed`(10)、`unit-missed-link`(10)、`api-broadcast-missed`(3) |
 | 伺服端查詢是否在線 `hasClient(clientId)`(布林) | 完成 | R18-8、R17 | `unit-server-has-client`(4) |
 | 前端建構後立即輪詢一次(其後照 `timePolling` 週期;首輪前停止則不發出) | 完成 | R15、R07 | `unit-client-first-poll`(6) |
-| 停止為終態且冪等;停止後不派發;停止當下已收到之輪詢皆有回覆(`[sys:polling] stopped`) | 完成 | R01、R07 | `unit-server-clear`、`unit-client-clear`、`unit-server-verify-polling` |
+| 停止為終態且冪等;停止後不派發;停止當下已收到之輪詢皆有回覆(`[sys:polling] stopped`),含複製與讀取其輸入期間停止者 | 完成 | R01、R07 | `unit-server-clear`、`unit-client-clear`、`unit-server-verify-polling` |
 | 停止後可於同一事件物件立即重建(前一實體尚未送達之補發於掛載之前先送出) | 完成 | R08、R17-B10 | `unit-server-rebuild`(8)、`unit-server-construct`(19) |
 | 廣播之資料無法複製者,`broadcast` 與 `getMessages` 拋固定訊息之錯誤(原因在 `cause`),佇列不變;`undefined` 送達為 `null` | 完成 | R18-12、L15 | `unit-server-data`(6) |
 | 協定邊界雙向驗證(回應形狀,含空洞之陣列不合;clientId 1 至 128、token 至多 16384,以 UTF-16 碼元計) | 完成 | R02 | `unit-client-response`(8)、`unit-server-polling-input`(12)、`unit-server-verify-polling`(53) |

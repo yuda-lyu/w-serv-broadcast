@@ -214,7 +214,7 @@ describe('client getToken', function() {
     })
 
     it('停止時getToken在途: 其後解析也不發出輪詢、不派發事件、不殘留計時器', async function() {
-        await delay(5) //async測試開頭同步量計時器數會少1(sgud/exp/experience.md E10), 先讓出再量基準
+        await delay(5) //async測試開頭同步量計時器數會少1(sgud/exp/experience_01_21.md E10), 先讓出再量基準
         for (let mode of ['resolve', 'reject']) {
             let n0 = countTimeout()
             let d = deferred()

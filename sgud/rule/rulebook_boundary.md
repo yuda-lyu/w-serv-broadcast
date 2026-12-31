@@ -23,7 +23,7 @@
 - 盤點(通訊物件之判定):`grep -n "iseobj(instWConver\|checkEmitter(instWConver" src/*.mjs`(命中 2 列,每端 1).
 - 站點:前端檢查 `Cl:83-96`(AbortController 為 `:94-96`)、getToken 與 opt 本身 `:107`(R11)、AbortController 之建立 `:154`(不持有計時器或監聽)、指派 `:198`、計時器 `:404`(`tFirst`,首輪,R15)與 `:407`(已套);伺服端檢查 `Sv:139-141`(emit/on/off)、verifyPolling 與 opt 本身 `:145`(R11)、指派 `:528-532`、監聽 `:535`、計時器 `:538`(已套).
 - 刻意不套:伺服端未給/非有效物件時改用 evem 建立不連線之實體(`Sv:133-136`;其提示於各選項皆檢測完後才輸出,`:161-163`,選項給錯而建構拋錯者不提示,2026-12-28;族內伺服端同型,w-serv-webdata 之 `sgud/rule/rulebook_diag.md` R2「站點」),已載於 JSDoc.
-- 執行環境之最低版本(2026-12-30,bc1871;README〈Requirements〉、JSDoc `Cl:34`):Chrome 71、Edge 79、Firefox 78、Safari 與 iOS 16.4、Node.js 24.依「本套件與所用 wsemi 模組之語法、載入時即用到之內建物件」取最高者,不只看 AbortController;升級 wsemi 而其語法或 `engines` 有變時須重取.依據與取法見 `sgud/exp/experience.md` E17.
+- 執行環境之最低版本(2026-12-30,bc1871;README〈Requirements〉、JSDoc `Cl:34`):Chrome 71、Edge 79、Firefox 78、Safari 與 iOS 16.4、Node.js 24.依「本套件與所用 wsemi 模組之語法、載入時即用到之內建物件」取最高者,不只看 AbortController;升級 wsemi 而其語法或 `engines` 有變時須重取.依據與取法見 `sgud/exp/experience_01_21.md` E17.
 - 測試:`test/unit-client-construct.test.mjs`、`test/unit-server-construct.test.mjs`.
 
 ### R05 計時參數為 1 至計時器上限之整數,無效取預設

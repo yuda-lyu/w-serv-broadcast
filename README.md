@@ -134,7 +134,7 @@ Both `new WServBroadcastServer(inst, { onTrace })` and `new WServBroadcastClient
 
 Client events: `start` (`ms`: polling interval), `tick` (`n`, `skipped`: every poll timer fire, including the one right after construction; `skipped` when the previous poll is still in flight), `request` (`n`, `token`: a boolean, whether the input of this poll carries a token, i.e. whether `getToken` is provided; the token value itself is never included), `result` (`n`, `ok`, `reason` of `'ok'` / `'invalid'` / `'error'`, `msgs` for `'ok'`: the number of messages in the reply, without the item that tells the mark), `emit` / `deliver` / `report` (see below), `stop` (`inflight`: whether a poll was in progress, i.e. started and not yet settled, including one that has not been sent yet, for example while `getToken` is pending).
 
-`clearBroadcast()` may be called inside any `onTrace` callback. On the client, calling it inside the `tick` or `request` callback means that round is not sent: `getToken` is not called (`tick`) and the `execute` of the communication object is not called (`tick` and `request`), and after the `stop` event nothing more is reported. The same holds when `clearBroadcast()` is called inside the `execute` of the communication object: that round reports no `result` and emits no `error`, however `execute` ends.
+Use the callback only to observe: do not construct or stop a server or client inside it. When `clearBroadcast()` is called there anyway, the state stays consistent. On the client, calling it inside the `tick` or `request` callback means that round is not sent: `getToken` is not called (`tick`) and the `execute` of the communication object is not called (`tick` and `request`), and after the `stop` event nothing more is reported. The same holds when `clearBroadcast()` is called inside the `execute` of the communication object: that round reports no `result` and emits no `error`, however `execute` ends.
 
 Server events: `alive` (`evType` of the underlying online detection: `'enter'` / `'leave'` with `key` and `now`, `'tick'` with `size`, `'stop'`), `prune` (`queues`, `removed`: every 1 s queue pruning), `emit` / `deliver` / `report` (see below), `stop` (`final`: number of clients that get a re-emitted `clientLeave`).
 
@@ -412,6 +412,10 @@ cli.on('broadcast', async (data) => {
 ```
 
 ## Breaking changes
+Changes of the version after 1.1.96.
+
+* **A poll during which the server is stopped is rejected.** This concerns only code in the server process that gives the `execute` event an object whose getters call `clearBroadcast()`. Before, that poll was answered, or rejected with `[sys:polling] error` when the getter also threw. Now it is rejected with `[sys:polling] stopped`, and `verifyPolling` is not called. Polls that arrive through a connection are plain data and are not affected.
+
 Changes of the version after 1.1.95.
 
 * **A finite number returned by `getToken` is sent as its text.** Before, it was sent as `''`. A `verifyPolling` that lets polls without a token through now sees the text of the number; return `undefined` when there is no token.

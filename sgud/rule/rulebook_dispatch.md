@@ -20,9 +20,9 @@
 
 ### R07 停止為終態且冪等
 
-- 規則:clearBroadcast 可重複呼叫、可於監聽器內呼叫;伺服端停止後不處理輪詢,停止當下已收到者皆有回覆——驗證在途者立即以 `[sys:polling] stopped` 拒絕(不等鉤子,時限計時器一併清除),於同一次 execute 派發中、比本套件早註冊之監聽內停止者亦同;停止後才到者因監聽已移除而不由本套件回應(L8).broadcast 無作用、getClients 回 `[]`、hasClient 回 `false`、getMessages 回 `{}`;補發以「已送達使用端之 clientEnter 且尚未送達 clientLeave」為準,data 恆為 `{ clientId }`.
-- 盤點:`grep -n "clearBroadcast\|if (cleared)" src/*.mjs`
-- 站點:前端 `Cl:175-197`(冪等 `:176-178`、首輪計時器 `:180`〔R15〕、中止 `:186`、結束取得 token 之等待 `:189-191`〔R11〕);伺服端 `Sv:347-350`(onExecute)、`:404-407`(驗證結算後)、`:458`(broadcast)、`:481-522`(clearBroadcast;結束在途驗證 `:499-501`)、`:168` 與 `:174-181`(delivered 與 onDeliver)(皆已套).
+- 規則:clearBroadcast 可重複呼叫、可於監聽器內呼叫;伺服端停止後不處理輪詢,停止當下已收到者皆有回覆——驗證在途者立即以 `[sys:polling] stopped` 拒絕(不等鉤子,時限計時器一併清除),於同一次 execute 派發中、比本套件早註冊之監聽內停止者亦同,複製或讀取輪詢輸入期間停止者(輸入為同一行程內直接給之物件,其 getter 內停止)亦同,不論其後正常返回、得無效值或拋錯,且不呼叫鉤子、不建立狀態;停止後才到者因監聽已移除而不由本套件回應(L8).broadcast 無作用、getClients 回 `[]`、hasClient 回 `false`、getMessages 回 `{}`;補發以「已送達使用端之 clientEnter 且尚未送達 clientLeave」為準,data 恆為 `{ clientId }`.
+- 盤點:`grep -n "clearBroadcast\|if (cleared)" src/*.mjs`;伺服端讀取輪詢輸入之欄位一律經 `readInp`(讀後即判是否已停止):`grep -n "get(inp\|readInp(" src/WServBroadcastServer.mjs` 預期 4 筆(`get(inp` 只在 `readInp` 內 1 筆,呼叫 3 筆:clientId、token、記號).
+- 站點(2027-01-01 增 `Sv` 之 `readInp` 與 `onExecute` 末之 `catch`,其後行號以 `grep -n` 重定位):前端 `Cl:175-197`(冪等 `:176-178`、首輪計時器 `:180`〔R15〕、中止 `:186`、結束取得 token 之等待 `:189-191`〔R11〕);伺服端 `Sv:347-350`(onExecute)、`:404-407`(驗證結算後)、`:458`(broadcast)、`:481-522`(clearBroadcast;結束在途驗證 `:499-501`)、`:168` 與 `:174-181`(delivered 與 onDeliver)(皆已套).
 - 測試:`test/unit-server-clear.test.mjs`、`test/unit-client-clear.test.mjs`.
 
 ### R08 同一事件物件只建構一個

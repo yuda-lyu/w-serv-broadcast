@@ -146,7 +146,7 @@ describe('client first poll', function() {
     })
 
     it('首輪發出前即clearBroadcast(new回傳後同步、或onTrace之start回調內): 不發出任何輪詢、不殘留計時器、不派發事件', async function() {
-        await delay(5) //async測試開頭同步量計時器數會少1(sgud/exp/experience.md E10), 先讓出再量基準
+        await delay(5) //async測試開頭同步量計時器數會少1(sgud/exp/experience_01_21.md E10), 先讓出再量基準
         for (let inStart of [false, true]) {
             let tr = genTracer()
             let conn = genConnector(() => Promise.resolve([]))

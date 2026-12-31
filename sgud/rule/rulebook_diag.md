@@ -62,7 +62,7 @@
 | `test/unit-server-polling-input.test.mjs` | unit | R02(clientId 長度)、R03、R09、R11-3(未注入者不讀其他欄位)、R11-4(data 只含 clientId)、R18-11(交出者為副本) | 12 |
 | `test/unit-server-rebuild.test.mjs` | unit | R08(停止後立即重建:補發先於掛載送出、先掛者恰一次、已送達者不重送、補發監聽內重建、先行送出途中又建構、選項給錯、監聽器拋錯、只及同一事件物件) | 8 |
 | `test/unit-server-data.test.mjs` | unit | R18-12(`broadcast`、`getMessages` 複製失敗;停止後;驗證用之輸入;`undefined` 與空洞) | 6 |
-| `test/unit-server-clear.test.mjs` | unit | R01、R07(含驗證在途之停止) | 17 |
+| `test/unit-server-clear.test.mjs` | unit | R01、R07(含驗證在途、複製與讀取輸入期間之停止) | 34 |
 | `test/unit-server-max-clients.test.mjs` | unit(假時鐘) | R17(名額、彙總通知)、R16(prune 回調內停止) | 18 |
 | `test/unit-listener-error.test.mjs` | unit | R01(拋錯隔離、error 形狀、Q2) | 17 |
 | `test/api-broadcast-polling.test.mjs` | api(真 w-conver-hapi,每案 `listen(0)` 取空埠,各案循序) | R01、R02、R09(describe「api broadcast polling」4 案);R10、L1(describe「api client stop」A-1~A-8,前端於子行程) | 12 |

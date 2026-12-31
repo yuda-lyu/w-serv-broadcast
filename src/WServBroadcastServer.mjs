@@ -335,7 +335,7 @@ function WServBroadcastServer(instWConverServer, opt = {}) {
     }
 
     //onExecute, 具名以供clearBroadcast移除
-    //判斷順序(先到者先回): 函數名、已停止、clientId、token長度、名額、記住token、讀取記號、驗證、已停止、驗證結果、是否已重新進入、名額、建立狀態並回覆
+    //判斷順序(先到者先回): 函數名、已停止、clientId、token長度、名額、記住token、讀取記號、驗證、已停止、驗證結果、是否已重新進入、名額、建立狀態並回覆; 複製輸入與每次讀取其一欄之後另判是否已停止
     let onExecute = function(func, input, pm) {
 
         //check, 只處理[sys:polling], 其他函數名由應用端之監聽回應
@@ -360,8 +360,17 @@ function WServBroadcastServer(instWConverServer, opt = {}) {
             //未提供者只讀clientId、token與記號各一次, 不複製
             let inp = verifyPolling === null ? input : cloneData(input)
 
+            //readInp, 讀取輸入之一欄; 輸入為同一行程內直接給之物件時, 複製與讀取會執行其getter, 其中可能停止本伺服端, 已停止者拋錯而由下方catch拒絕, 不再檢查其值、不建立任何狀態
+            let readInp = (key) => {
+                let v = get(inp, key)
+                if (cleared) {
+                    throw new Error(msgStopped)
+                }
+                return v
+            }
+
             //clientId, 不合者只拒絕, 不發事件(事件數不得由遠端決定)、不寫入佇列、不交給在線偵測
-            let clientId = get(inp, 'clientId')
+            let clientId = readInp('clientId')
             // console.log('clientId', clientId)
             if (!checkClientId(clientId)) {
                 pm.reject(msgClientId)
@@ -369,7 +378,7 @@ function WServBroadcastServer(instWConverServer, opt = {}) {
             }
 
             //token, 字串過長者只拒絕, 不發事件、不記入遮罩清單、不呼叫鉤子; 非字串者交鉤子判斷
-            let token = get(inp, pollingTokenKey)
+            let token = readInp(pollingTokenKey)
             if (typeof token === 'string' && token.length > TOKEN_LEN_MAX) {
                 pm.reject(msgToken)
                 return
@@ -386,7 +395,7 @@ function WServBroadcastServer(instWConverServer, opt = {}) {
             tk = token
 
             //mark, 前端所知之記號, 不檢查其值(非字串者視同未帶); 於交出inp之前讀取
-            let mark = get(inp, 'mark')
+            let mark = readInp('mark')
 
             //未提供verifyPolling, 同步處理
             if (verifyPolling === null) {
@@ -446,6 +455,13 @@ function WServBroadcastServer(instWConverServer, opt = {}) {
         }
         catch (err) {
             // console.log('[sys:polling] error', err)
+
+            //check, 複製或讀取輸入期間已停止者, 不論是否由輸入自身拋錯, 皆以固定訊息拒絕
+            if (cleared) {
+                pm.reject(msgStopped)
+                return
+            }
+
             failPoll(err, pm, tk)
         }
     }

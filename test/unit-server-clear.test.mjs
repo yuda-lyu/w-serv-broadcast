@@ -12,7 +12,8 @@ import { genTracer } from './tools/tracer.mjs'
 //停止後broadcast無作用、getClients回傳[]、hasClient回傳false、getMessages回傳{}; 可重複呼叫
 //另(WServBroadcastServer之JSDoc): 停止前已排定而尚未送達之事件不再派發; 補發只對已送達clientEnter而未送達clientLeave之客戶端, data恆為{ clientId };
 //停止後之監聽器拋錯(含補發事件之監聽器)以console.error輸出; 呼叫當下那次派發之其餘監聽器仍會收到該事件;
-//於同一次execute派發中、比本套件早註冊之監聽內停止時, 本套件以固定訊息[sys:polling] stopped拒絕該次輪詢, 其他函數名仍不回應
+//於同一次execute派發中、比本套件早註冊之監聽內停止時, 本套件以固定訊息[sys:polling] stopped拒絕該次輪詢, 其他函數名仍不回應;
+//複製或讀取輪詢輸入期間(輸入為同一行程內直接給之物件, 其getter內停止)亦同, 不論其後正常返回或拋錯
 //
 //同步方式(規格: dspec/計時器相關函數之觀察回調與測試.md): 以opt.onTrace之事件為同步點(見tools/tracer.mjs), 不以固定等待;
 //  deliver(change): 一次進出之事件已送達使用端; deliver(change, final): 停止時補發之事件已送達; emit: 事件已排定而尚未派發
@@ -362,6 +363,89 @@ srv.emit('execute', '[sys:polling]', { clientId: 'c1' }, pm)
             srv.broadcast('x')
             assert.deepStrictEqual(srv.getMessages(), {}) //契約: 停止後broadcast無作用
             assert.deepStrictEqual(srv.getClients(), []) //契約: 停止後getClients回傳[]
+        }
+    })
+
+    //key, 於讀取哪一欄時停止; get, 停止之後該欄之讀取結果: 有效值、無效值(未停止時以其他訊息拒絕)、拋錯
+    let stopInputs = [
+        { key: 'clientId', name: '有效值', get: () => 'c1' },
+        { key: 'clientId', name: '無效值', get: () => 123 },
+        { key: 'clientId', name: '拋錯' },
+        { key: '__sysToken__', name: '有效值', get: () => 'tk1' },
+        { key: '__sysToken__', name: '過長之值', get: () => 'x'.repeat(20000) },
+        { key: '__sysToken__', name: '拋錯' },
+        { key: 'mark', name: '有效值', get: () => '' },
+        { key: 'mark', name: '拋錯' },
+    ]
+    for (let withHook of [false, true]) {
+        for (let t of stopInputs) {
+            it(`讀取輪詢輸入之${t.key}時停止而後${t.name}(${withHook ? '有' : '無'}verifyPolling): 以固定訊息拒絕, 不呼叫鉤子、不建立狀態、不發事件`, async function() {
+                let nHook = 0
+                let nRead = 0
+                let hook = () => {
+                    nHook++
+                    return true
+                }
+                let srv = WServBroadcastServer(evem(), withHook ? { verifyPolling: hook } : { funLog: () => {} })
+                let ms = record(srv)
+                let errs = []
+                srv.on('error', (e) => {
+                    errs.push(e)
+                })
+
+                let input = { clientId: 'c1', __sysToken__: 'tk1', mark: '' }
+                Object.defineProperty(input, t.key, {
+                    enumerable: true,
+                    get: () => {
+                        nRead++
+                        srv.clearBroadcast()
+                        if (!t.get) {
+                            throw new Error('read')
+                        }
+                        return t.get()
+                    },
+                })
+
+                let outs = startPoll(srv, input)
+                assert.strict.equal(nRead, 1) //前提: 該欄確有讀取, 且只讀取一次
+                assert.deepStrictEqual(outs, [{ reject: '[sys:polling] stopped' }]) //契約: 停止時在途之輪詢以固定訊息拒絕, 不論其後正常返回或拋錯
+                await delay(50)
+                assert.deepStrictEqual(outs, [{ reject: '[sys:polling] stopped' }]) //契約: 只回覆一次
+                assert.strict.equal(nHook, 0) //契約: 停止後不再驗證
+                assert.deepStrictEqual(ms, []) //契約: 停止後不再派發事件
+                assert.deepStrictEqual(errs, []) //契約: 停止後不發error事件
+                assert.strict.equal(srv.hasClient('c1'), false) //契約: 停止後hasClient回傳false
+                assert.deepStrictEqual(srv.getClients(), []) //契約: 停止後getClients回傳[]
+                assert.deepStrictEqual(srv.getMessages(), {}) //契約: 停止後getMessages回傳{}
+            })
+        }
+    }
+
+    it('讀取輪詢輸入時未停止: 有效者照常回覆, clientId無效者與讀取拋錯者之訊息不變', async function() {
+        for (let withHook of [false, true]) {
+            let srv = WServBroadcastServer(evem(), withHook ? { verifyPolling: () => true } : { funLog: () => {} })
+            let errs = []
+            srv.on('error', (e) => {
+                errs.push(e.msg)
+            })
+            let run = async (get) => {
+                let input = { mark: '' }
+                Object.defineProperty(input, 'clientId', { enumerable: true, get })
+                let outs = startPoll(srv, input)
+                await flush()
+                return outs
+            }
+            let r = await run(() => 'c1')
+            assert.strict.equal(r.length, 1)
+            assert.ok(Array.isArray(r[0].resolve), `回覆應為陣列, 實得: ${JSON.stringify(r)}`) //契約: 有效之輪詢回覆陣列
+            assert.strict.equal(srv.hasClient('c1'), true) //契約: 有效之輪詢建立在線身分
+            assert.deepStrictEqual(await run(() => 123), [{ reject: '[sys:polling] invalid clientId' }]) //契約: 不合者以固定訊息拒絕
+            assert.deepStrictEqual(await run(() => {
+                throw new Error('read')
+            }), [{ reject: '[sys:polling] error' }]) //契約: 處理失敗者以固定訊息拒絕
+            await delay(20)
+            assert.deepStrictEqual(errs, ['[sys:polling] error']) //契約: 處理失敗者發error事件, clientId不合者不發
+            srv.clearBroadcast()
         }
     })
 
