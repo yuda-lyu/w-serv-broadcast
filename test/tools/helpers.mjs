@@ -237,6 +237,9 @@ let genBadFuns = () => {
         ['async generator函數', async function* () {
             yield 1
         }],
+        ['sync generator函數', function* () {
+            yield 1
+        }],
         ['已撤銷之Proxy', genRevoked()],
     ]
 }

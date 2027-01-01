@@ -9,6 +9,7 @@
 
 - 改程式:複製或讀取輪詢輸入期間伺服端被停止者(只及於同一行程內直接給 `execute` 事件帶 getter 之物件者),該次輪詢以 `[sys:polling] stopped` 拒絕,不論其後正常返回、得無效值或拋錯,且不呼叫鉤子、不建立狀態(R07).
 - 只改文件:README `onTrace` 一節寫明只供觀察,不要於其中建構或停止.
+- 驗證(2027-01-02,Windows、Node 26、wsemi 1.9.137):全套 424 passing／0 failing(單次).`src/` 只改 JSDoc(generator 函數不論 async 與 sync 皆非有效之鉤子,依 wsemi `isCallbackFun` 1.9.136 起之判定);替換時鐘之測試改使 `performance.now` 隨 `Date` 而行.
 - 驗證(2027-01-01,Windows、Node 26、wsemi 1.9.134):全套 424 passing／0 failing(單次;依賴升為 wsemi 1.9.135 後主控另跑一次相同;未做連跑 5 次與另一工作目錄).定稿之測試對改前 `src/` 16 紅,其餘為對照.機械變異 13 項殺 12、等價 1,逾時 0;單點改回 5 項皆轉紅.eslint 0;`readme-lint`、`eol-check`、`private-guard` 通過.
 
 ## 前一輪(2026-12-30,1.1.96,前端送出之 token 與等候,R19)

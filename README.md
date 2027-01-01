@@ -412,6 +412,10 @@ cli.on('broadcast', async (data) => {
 ```
 
 ## Breaking changes
+Changes of the version after 1.1.97.
+
+* **A synchronous generator function (`function*`) is no longer accepted as a function.** This follows `wsemi` 1.9.136. Calling such a function only returns a generator object and does not run its body. It is now treated like an `async function*`: the constructor throws the usual error for `emit`, `on`, `off`, `execute`, `getToken` and `verifyPolling`. Before, a `verifyPolling` of this kind was accepted and rejected every poll. Use a normal or an `async` function.
+
 Changes of the version after 1.1.96.
 
 * **A poll during which the server is stopped is rejected.** This concerns only code in the server process that gives the `execute` event an object whose getters call `clearBroadcast()`. Before, that poll was answered, or rejected with `[sys:polling] error` when the getter also threw. Now it is rejected with `[sys:polling] stopped`, and `verifyPolling` is not called. Polls that arrive through a connection are plain data and are not affected.

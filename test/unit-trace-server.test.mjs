@@ -4,6 +4,7 @@ import evem from 'wsemi/src/evem.mjs'
 import WServBroadcastServer from '../src/WServBroadcastServer.mjs'
 import { recordServer, advance } from './tools/helpers.mjs'
 import { genTracer } from './tools/tracer.mjs'
+import './tools/monoFollowDate.mjs'
 
 
 //本檔對應之契約(WServBroadcastServer之JSDoc, opt.onTrace; 規格: dspec/計時器相關函數之觀察回調與測試.md P1~P4):

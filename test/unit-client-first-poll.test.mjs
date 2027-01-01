@@ -6,6 +6,7 @@ import { mock } from 'node:test'
 import WServBroadcastClient from '../src/WServBroadcastClient.mjs'
 import { advance, countTimeout, delay, genConnector, recordClient } from './tools/helpers.mjs'
 import { genTracer } from './tools/tracer.mjs'
+import './tools/monoFollowDate.mjs'
 
 
 //本檔對應之契約(WServBroadcastClient之JSDoc, opt.timePolling與opt.onTrace之start/tick):

@@ -4,6 +4,7 @@ import evem from 'wsemi/src/evem.mjs'
 import WServBroadcastServer from '../src/WServBroadcastServer.mjs'
 import { delay, waitFor, countTimeout, trackTimers, captureConsole, hasCall, recordServer, pollRaw, advance, startPoll, flush, genBadFuns, withThrowGetter } from './tools/helpers.mjs'
 import { genTracer } from './tools/tracer.mjs'
+import './tools/monoFollowDate.mjs'
 
 
 //本檔對應之契約(WServBroadcastServer之JSDoc, opt.verifyPolling與opt.checkTimeoutMs):
@@ -1032,7 +1033,7 @@ describe('server verifyPolling', function() {
             }
         })
 
-        it('verifyPolling為async generator函數、已撤銷之Proxy, 或讀取即拋錯時, 建構即以固定訊息拋錯, 不殘留計時器、監聽與掛載屬性', function() {
+        it('verifyPolling為generator函數(async與sync)、已撤銷之Proxy, 或讀取即拋錯時, 建構即以固定訊息拋錯, 不殘留計時器、監聽與掛載屬性', function() {
             let cases = genBadFuns().map(([name, v]) => [name, { verifyPolling: v }])
             cases.push(['存取器拋錯', withThrowGetter({}, 'verifyPolling')])
             for (let [name, opt] of cases) {
@@ -1047,11 +1048,8 @@ describe('server verifyPolling', function() {
             }
         })
 
-        it('verifyPolling為sync generator函數或class時建構成功, 每次輪詢皆被拒絕且不建立狀態', async function() {
+        it('verifyPolling為class時建構成功, 每次輪詢皆被拒絕且不建立狀態', async function() {
             let cases = [
-                ['sync generator', function* () {
-                    yield true
-                }],
                 ['class', class {}],
             ]
             for (let [name, hook] of cases) {

@@ -8,6 +8,7 @@ import genPollToken from '../src/genPollToken.mjs'
 import { genConnector, recordClient, advance, flush, genRevoked } from './tools/helpers.mjs'
 import { genTracer } from './tools/tracer.mjs'
 import { genDefer, tokenKinds } from './tools/tokenKinds.mjs'
+import './tools/monoFollowDate.mjs'
 
 
 //本檔對應之契約(WServBroadcastClient之JSDoc, opt.getToken; 規則帳本R19〈前端送出之token與等候〉):

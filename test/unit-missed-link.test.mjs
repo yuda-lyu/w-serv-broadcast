@@ -4,6 +4,7 @@ import evem from 'wsemi/src/evem.mjs'
 import WServBroadcastServer from '../src/WServBroadcastServer.mjs'
 import WServBroadcastClient from '../src/WServBroadcastClient.mjs'
 import { genConnector, recordClient, advance, flush } from './tools/helpers.mjs'
+import './tools/monoFollowDate.mjs'
 
 
 //本檔以記憶體內之通道連接本套件之兩端, 以假時鐘驗證「廣播可能遺失」由前端之missed事件得知, 對應之契約(兩端JSDoc與README):

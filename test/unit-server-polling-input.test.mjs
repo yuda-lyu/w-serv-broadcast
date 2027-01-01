@@ -3,6 +3,7 @@ import { mock } from 'node:test'
 import evem from 'wsemi/src/evem.mjs'
 import WServBroadcastServer from '../src/WServBroadcastServer.mjs'
 import { delay, waitFor, captureConsole, recordServer, pollRaw, advance, startPoll, flush, withCountGetter } from './tools/helpers.mjs'
+import './tools/monoFollowDate.mjs'
 
 
 //本檔對應之契約(WServBroadcastServer之JSDoc): 輪詢之clientId須為長度1至128之字串, 內容不限(含__proto__、constructor、a.length、a[0]者皆為一般識別), 回覆一律為陣列;

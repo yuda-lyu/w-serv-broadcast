@@ -4,6 +4,7 @@ import evem from 'wsemi/src/evem.mjs'
 import WServBroadcastServer from '../src/WServBroadcastServer.mjs'
 import { recordServer, advance } from './tools/helpers.mjs'
 import { genTracer } from './tools/tracer.mjs'
+import './tools/monoFollowDate.mjs'
 
 
 //本檔對應之契約(WServBroadcastServer之JSDoc, opt.onTrace與clearBroadcast; 規則帳本R16):

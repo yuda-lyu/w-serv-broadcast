@@ -4,6 +4,7 @@ import { mock } from 'node:test'
 import WServBroadcastClient from '../src/WServBroadcastClient.mjs'
 import { genConnector, recordClient, advance, flush, trackTimers } from './tools/helpers.mjs'
 import { genTracer } from './tools/tracer.mjs'
+import './tools/monoFollowDate.mjs'
 
 
 //本檔對應之契約(WServBroadcastClient之JSDoc, opt.tokenTimeoutMs):

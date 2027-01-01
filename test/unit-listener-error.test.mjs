@@ -5,6 +5,7 @@ import WServBroadcastServer from '../src/WServBroadcastServer.mjs'
 import WServBroadcastClient from '../src/WServBroadcastClient.mjs'
 import { advance } from './tools/helpers.mjs'
 import { genTracer } from './tools/tracer.mjs'
+import './tools/monoFollowDate.mjs'
 
 
 //本檔對應之契約: 本套件於計時器內派發事件或呼叫外部函數時, 使用端監聽器之同步拋錯與外部函數之同步拋錯皆不得使行程崩潰(uncaughtException);

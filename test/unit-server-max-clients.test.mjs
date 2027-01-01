@@ -5,6 +5,7 @@ import getOptReader from 'wsemi/src/getOptReader.mjs'
 import WServBroadcastServer from '../src/WServBroadcastServer.mjs'
 import { advance, flush, startPoll, captureConsole } from './tools/helpers.mjs'
 import { genTracer } from './tools/tracer.mjs'
+import './tools/monoFollowDate.mjs'
 
 
 //本檔對應之契約(WServBroadcastServer之JSDoc, opt.maxClients):
